@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ダイヤモンドスロット</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="スロットで選手を育成し、オリジナル選手のチームでペナントレースをオート観戦する野球ゲーム">
+<meta name="theme-color" content="#10241b">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Zen+Kaku+Gothic+New:wght@400;500;700;900&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="logo">ダイヤモンドスロット<small>DIAMOND SLOT</small></div>
+    <div class="top-rec" id="toprec"></div>
+  </div>
+</header>
+<nav class="tabbar" id="tabbar" aria-label="メニュー"></nav>
+<main class="app" id="view"></main>
+<script src="js/abilities.js"></script>
+<script src="js/core.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/league.js"></script>
+<script src="js/success.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/ui-success.js"></script>
+<script src="js/ui-team.js"></script>
+<script src="js/ui-pennant.js"></script>
+<script>
+  (function () {
+    var hot = window.claude && window.claude.hot;
+    if (hot && hot.ready) hot.ready(function () { App.start(); }); else App.start();
+  })();
+</script>
+</body>
+</html>
