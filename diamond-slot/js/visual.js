@@ -17,6 +17,7 @@
     return '#' + [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(function (c) { return f(c).toString(16).padStart(2, '0'); }).join('');
   }
   function teamColorOf(p) {
+    if (p._tc) return p._tc;
     const w = App.world;
     const t = w && L.teamOfPlayer(w, p.id);
     return t ? t.color : '#3e7cb1';
@@ -24,7 +25,8 @@
   App.avatar = function (p, opt) {
     opt = opt || {};
     // 写真が設定されていれば写真を使う（opt.photo: プレビュー用URL / null で写真を使わない）
-    const ph = opt.photo !== undefined ? opt.photo : (App.photo ? App.photo.url(p.id) : null);
+    // 対戦で使う複製選手は _ph（写真URL）・_tc（球団カラー）・_mark（帽子マーク）を持つ
+    const ph = opt.photo !== undefined ? opt.photo : (p._ph !== undefined ? p._ph : (App.photo ? App.photo.url(p.id) : null));
     if (ph) return '<img class="ava ava-photo" src="' + esc(ph) + '" alt="" draggable="false">';
     const r = rng(hash(p.id || p.name));
     const skin = SKIN[Math.floor(r() * SKIN.length)];
@@ -52,7 +54,7 @@
     s += '<path d="M' + (32 - face - 2) + ',23.5 Q32,19.5 ' + (32 + face + 2) + ',23.5 Q32,28.5 ' + (32 - face - 2) + ',23.5 Z" fill="' + tcd + '"/>';
     s += '<path d="M24,14 Q32,10.5 40,14" fill="none" stroke="rgba(255,255,255,.25)" stroke-width="1.2"/>';
     s += '<circle cx="32" cy="9.6" r="1.4" fill="' + tcd + '"/>';
-    const mark = opt.mark || (App.world && L.teamOfPlayer(App.world, p.id) ? L.teamOfPlayer(App.world, p.id).short.charAt(0) : '◆');
+    const mark = opt.mark || p._mark || (App.world && L.teamOfPlayer(App.world, p.id) ? L.teamOfPlayer(App.world, p.id).short.charAt(0) : '◆');
     s += '<text x="32" y="20.5" font-size="7.5" font-weight="900" text-anchor="middle" fill="#fff" font-family="sans-serif">' + esc(mark) + '</text>';
     // 眉
     const by = 26.5;
@@ -92,7 +94,7 @@
     const ov = DS.overall(p);
     const rr = App.rarity(ov);
     const w = App.world;
-    const team = w ? L.teamOfPlayer(w, p.id) : null;
+    const team = p._team || (w ? L.teamOfPlayer(w, p.id) : null);
     const tc = team ? team.color : '#3e7cb1';
     const abs = p.sp.slice().sort(function (a, b) { const o = { g: 0, b: 1, br: 2, gr: 3, r: 4 }; return o[ABIL[a].k] - o[ABIL[b].k]; }).slice(0, 3);
     let mini;
@@ -215,7 +217,7 @@
     const ctx = cv.getContext('2d');
     const IMPACT = '"Dela Gothic One", "Hiragino Sans", sans-serif', LED = '"DotGothic16", monospace', BODY = '"Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic", sans-serif';
     const w = App.world, ov = DS.overall(p), rar = App.rarity(ov);
-    const team = w ? L.teamOfPlayer(w, p.id) : null, tc = team ? team.color : '#3e7cb1';
+    const team = p._team || (w ? L.teamOfPlayer(w, p.id) : null), tc = team ? team.color : '#3e7cb1';
     // 外枠
     const st = FRAME[rar.k];
     const g = ctx.createLinearGradient(0, 0, W0, H0);
@@ -253,7 +255,7 @@
     bg.addColorStop(0, 'rgba(255,255,255,.3)'); bg.addColorStop(1, 'rgba(0,0,0,.3)');
     ctx.fillStyle = bg; ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
     let im = null;
-    const purl = App.photo && App.photo.url(p.id);
+    const purl = p._ph !== undefined ? p._ph : (App.photo && App.photo.url(p.id));
     if (purl) im = await loadImg(purl);
     else if (withFace) im = await loadImg('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(App.avatar(p, { photo: null })));
     if (im) ctx.drawImage(im, cx - R, cy - R, R * 2, R * 2);
@@ -364,14 +366,19 @@
       const fname = (p.name.replace(/[\s\\/:*?"<>|]+/g, '') || 'player') + '_card.png';
       const file = dataToFile(url, fname);
       let canShare = false;
-      try { canShare = !!(file && navigator.canShare && navigator.canShare({ files: [file] })); } catch (e) { canShare = false; }
-      lastCard = { file: file, name: p.name };
+      // 共有シートは単体のブラウザで開いたときだけ（Claude のページ内では使えない）
+      try { canShare = !G.claude && !!(file && navigator.canShare && navigator.canShare({ files: [file] })); } catch (e) { canShare = false; }
+      lastCard = { file: file, name: p.name, fname: fname };
       App.modal('<div class="cardimg-wrap"><img class="cardimg" src="' + url + '" alt="' + esc(p.name) + 'の選手カード"></div>' +
         '<p class="small muted" style="margin:10px 0">保存ボタンが効かないときは、画像を長押し（パソコンは右クリック）して保存してください。</p>' +
-        '<div class="row"><a class="btn primary" href="' + url + '" download="' + esc(fname) + '">画像を保存</a>' + (canShare ? '<button class="btn" data-act="cardShare">共有する</button>' : '') +
+        '<div class="row"><button class="btn primary" data-act="cardSave">画像を保存</button>' + (canShare ? '<button class="btn" data-act="cardShare">共有する</button>' : '') +
         (w.players[pid] ? '<button class="btn" data-act="player" data-id="' + pid + '">選手データへ</button>' : '') + '<button class="btn" data-act="closeModal">閉じる</button></div>', { title: '選手カード' });
       if (G.FX) G.FX.play('coin');
     });
+  };
+  App.actions.cardSave = function () {
+    if (!lastCard || !lastCard.file) return;
+    App.saveFile(lastCard.fname, lastCard.file);
   };
   App.actions.cardShare = function () {
     if (!lastCard || !lastCard.file) return;

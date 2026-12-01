@@ -9,7 +9,7 @@
   const DS = G.DS, App = G.App, A = App.actions, L = G.DS_LEAGUE;
   const esc = DS.esc, $ = App.$;
   const FULL = 256;                       // 保存する画像の一辺(px)
-  const DB_NAME = 'diamondSlot', STORE = 'photos', LS_KEY = 'diamondSlot.photos.v1';
+  const DB_NAME = 'diamondSlot', STORE = 'photos', TEAMS = 'teams', LS_KEY = 'diamondSlot.photos.v1';
   const DATA_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
   const MAX_DATA = 600000;                // 取り込みを許す data URL の長さ
   const recs = {};                        // key -> { f: dataURL, t: 保存時刻 }
@@ -23,8 +23,12 @@
     dbp = new Promise(function (resolve) {
       try {
         if (!G.indexedDB) { resolve(null); return; }
-        const rq = G.indexedDB.open(DB_NAME, 1);
-        rq.onupgradeneeded = function () { const db = rq.result; if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE); };
+        const rq = G.indexedDB.open(DB_NAME, 2);
+        rq.onupgradeneeded = function () {
+          const db = rq.result;
+          if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+          if (!db.objectStoreNames.contains(TEAMS)) db.createObjectStore(TEAMS); // 保存チーム
+        };
         rq.onsuccess = function () { resolve(rq.result); };
         rq.onerror = function () { resolve(null); };
         rq.onblocked = function () { resolve(null); };
@@ -32,13 +36,13 @@
     });
     return dbp;
   }
-  function idb(fn) {
+  function idb(fn, store) {
     return openDB().then(function (db) {
       if (!db) return false;
       return new Promise(function (resolve) {
         try {
-          const t = db.transaction(STORE, 'readwrite');
-          fn(t.objectStore(STORE));
+          const t = db.transaction(store || STORE, 'readwrite');
+          fn(t.objectStore(store || STORE));
           t.oncomplete = function () { resolve(true); };
           t.onerror = t.onabort = function () { resolve(false); };
         } catch (e) { resolve(false); }
@@ -80,6 +84,67 @@
       });
     });
   }
+
+  // 保存チームなど、写真以外の保存にも使う小さなKV（IndexedDBが無ければこのページを開いている間だけ）
+  const memKV = {};
+  App.kv = {
+    all: function (store) {
+      return openDB().then(function (db) {
+        if (!db) return Object.keys(memKV[store] || {}).map(function (k) { return { k: k, v: memKV[store][k] }; });
+        return new Promise(function (resolve) {
+          const out = [];
+          try {
+            const t = db.transaction(store, 'readonly');
+            const rq = t.objectStore(store).openCursor();
+            rq.onsuccess = function () { const c = rq.result; if (!c) return; out.push({ k: c.key, v: c.value }); c.continue(); };
+            t.oncomplete = function () { resolve(out); };
+            t.onerror = t.onabort = function () { resolve(out); };
+          } catch (e) { resolve(out); }
+        });
+      });
+    },
+    put: function (store, key, val) {
+      return openDB().then(function (db) {
+        if (!db) { (memKV[store] = memKV[store] || {})[key] = val; return true; }
+        return idb(function (st) { st.put(val, key); }, store);
+      });
+    },
+    del: function (store, key) {
+      return openDB().then(function (db) {
+        if (!db) { if (memKV[store]) delete memKV[store][key]; return true; }
+        return idb(function (st) { st.delete(key); }, store);
+      });
+    },
+    persistent: function () { return openDB().then(function (db) { return !!db; }); }
+  };
+  // 画像を小さくする（保存チーム・共有用）。透過を残すときは keepAlpha
+  App.shrinkImage = function (src, size, keepAlpha) {
+    return new Promise(function (resolve) {
+      if (!src) { resolve(null); return; }
+      const im = new Image();
+      im.onload = function () {
+        try {
+          const c = document.createElement('canvas'); c.width = c.height = size;
+          const cx = c.getContext('2d');
+          cx.imageSmoothingEnabled = true;
+          try { cx.imageSmoothingQuality = 'high'; } catch (e) { /* noop */ }
+          if (!keepAlpha) { cx.fillStyle = '#0d1a14'; cx.fillRect(0, 0, size, size); }
+          const s = Math.min(im.naturalWidth, im.naturalHeight);
+          cx.drawImage(im, (im.naturalWidth - s) / 2, (im.naturalHeight - s) / 2, s, s, 0, 0, size, size);
+          let d = '';
+          if (keepAlpha) {
+            try { d = c.toDataURL('image/webp', 0.86); } catch (e) { d = ''; }
+            if (d.indexOf('data:image/webp') !== 0) d = c.toDataURL('image/png');
+          } else d = c.toDataURL('image/jpeg', 0.8);
+          resolve(d);
+        } catch (e) { resolve(null); }
+      };
+      im.onerror = function () { resolve(null); };
+      im.src = src;
+    });
+  };
+  App.isPhotoData = function (d) { return typeof d === 'string' && d.length < MAX_DATA && DATA_RE.test(d); };
+  App.blobURL = function (d) { return toBlobURL(d); };
 
   /* ---------------- 表示用URL ---------------- */
   function toBlobURL(d) {
@@ -151,7 +216,7 @@
   /* ---------------- 球団マーク（ロゴがあればロゴ、なければカラーの丸） ---------------- */
   App.teamMark = function (t, cls) {
     if (!t) return '';
-    const u = urlOf('team:' + t.id);
+    const u = t._logo !== undefined ? t._logo : urlOf('team:' + t.id);
     if (u) return '<img class="tm-logo' + (cls ? ' ' + cls : '') + '" src="' + u + '" alt="" draggable="false">';
     return '<span class="tm-dot' + (cls ? ' ' + cls : '') + '" style="background:' + esc(t.color) + '"></span>';
   };

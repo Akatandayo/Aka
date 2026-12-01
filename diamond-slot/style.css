@@ -70,7 +70,7 @@ button { cursor: pointer; }
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 25;
   background: var(--board); border-top: 1px solid var(--line);
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  display: grid; grid-template-columns: repeat(6, 1fr);
   padding-bottom: env(safe-area-inset-bottom, 0px);
   padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px);
 }
@@ -872,3 +872,155 @@ button.rec-nm:hover { color: var(--led); }
 /* カード画像 */
 .cardimg-wrap { display: grid; place-items: center; }
 .cardimg { width: min(320px, 78vw); height: auto; border-radius: 16px; box-shadow: 0 12px 30px rgba(0, 0, 0, .55); }
+
+/* =========================================================
+   対戦
+   ========================================================= */
+span.mu-ava { display: block; }
+.emb { display: inline-grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; object-fit: cover; background: var(--tc, #3e7cb1); color: #fff; font-family: var(--f-impact); font-size: 15px; text-shadow: 0 1px 0 rgba(0, 0, 0, .4); box-shadow: 0 0 0 2px rgba(255, 255, 255, .18); }
+img.emb { background: #fff; }
+.emb.mid { width: 46px; height: 46px; font-size: 21px; }
+.emb.big { width: 68px; height: 68px; font-size: 30px; box-shadow: 0 0 0 3px rgba(255, 255, 255, .22), 0 6px 18px rgba(0, 0, 0, .4); }
+.vs-hero h1 { font-family: var(--f-impact); color: var(--chalk); letter-spacing: .04em; }
+.vs-pick { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: stretch; }
+.vs-slot {
+  display: grid; justify-items: center; align-content: start; gap: 5px; min-width: 0; padding: 12px 10px 10px; border-radius: 14px;
+  border: 2px solid color-mix(in srgb, var(--tc, #3e7cb1) 70%, #fff 0%); color: var(--chalk); text-align: center; cursor: pointer;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tc, #3e7cb1) 30%, var(--board)), var(--board) 70%);
+  position: relative; transition: transform .12s;
+}
+.vs-slot:hover { transform: translateY(-2px); }
+.vs-slot.empty { border: 2px dashed var(--line-2); background: var(--bg); justify-content: center; align-content: center; min-height: 190px; }
+.vs-slot-k { font-size: 11px; color: var(--muted); letter-spacing: .08em; }
+.vs-slot-add { font-family: var(--f-impact); font-size: 38px; color: var(--led); line-height: 1; }
+.vs-slot-name { font-family: var(--f-impact); font-size: 18px; line-height: 1.25; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vs-slot-sub { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vs-slot-ov { font-size: 13px; }
+.vs-slot-ch { font-size: 11px; color: var(--muted); border: 1px solid var(--line-2); border-radius: 999px; padding: 0 10px; margin-top: 2px; }
+.vs-faces { display: flex; gap: 3px; flex-wrap: wrap; justify-content: center; }
+.vs-faces .mini-ava { margin: 0; width: 24px; height: 24px; }
+.vs-x { display: grid; align-content: center; justify-items: center; gap: 8px; }
+.vs-x .led { font-family: var(--f-impact); font-size: 26px; color: var(--led); text-shadow: 0 0 14px var(--led-glow); }
+.vs-opts { display: flex; flex-wrap: wrap; gap: 10px 24px; }
+.btn.vs-go { font-size: 17px; padding: 12px 26px; }
+.vs-sp.r { flex-direction: row-reverse; text-align: right; }
+@media (max-width: 480px) {
+  .vs-pick { gap: 6px; }
+  .vs-slot { padding: 10px 6px 8px; }
+  .vs-slot-name { font-size: 15px; }
+  .emb.big { width: 54px; height: 54px; font-size: 24px; }
+  .vs-faces .mini-ava { width: 20px; height: 20px; }
+  .vs-x .led { font-size: 20px; }
+}
+
+/* 保存チーム */
+.sv-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
+.sv-card {
+  display: grid; gap: 8px; padding: 12px; border-radius: 12px; border: 1px solid var(--line-2); min-width: 0;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tc, #3e7cb1) 22%, var(--board)), var(--board) 62%);
+}
+.sv-top { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.sv-t { display: grid; min-width: 0; flex: 1; line-height: 1.35; }
+.sv-t > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-t b { font-size: 15.5px; }
+.sv-ov { display: flex; align-items: baseline; gap: 3px; }
+.sv-ov b { font-family: var(--f-led); font-weight: 400; font-size: 16px; }
+.sv-mid { display: grid; gap: 6px; justify-items: start; }
+.sv-mid .vs-faces { justify-content: flex-start; }
+.sv-foot { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.sv-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* チーム選択 */
+.pick-h { margin: 12px 0 6px; font-size: 13px; color: var(--muted); font-weight: 500; }
+.pick-h:first-child { margin-top: 0; }
+.pick-list { display: grid; gap: 6px; }
+.pick-item { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--chalk); text-align: left; min-width: 0; }
+.pick-item:hover, .pick-item.on { border-color: var(--led); }
+.pick-item.on { background: var(--led-soft); }
+.pick-t { flex: 1; min-width: 0; display: grid; line-height: 1.35; }
+.pick-t > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-ov { display: flex; align-items: baseline; gap: 3px; }
+.pick-ov b { font-family: var(--f-led); font-weight: 400; }
+.file-btn { position: relative; overflow: hidden; }
+.file-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
+
+/* シリーズ・きょうの成績・結果 */
+.ser-strip { display: flex; gap: 6px; flex-wrap: wrap; }
+.ser-g { display: grid; justify-items: center; min-width: 64px; padding: 5px 8px; border-radius: 9px; background: var(--bg); border: 1px solid var(--line); line-height: 1.3; }
+.ser-g b { font-family: var(--f-led); font-weight: 400; font-size: 16px; }
+.ser-g.r-a { border-color: var(--lamp-b); } .ser-g.r-a .small { color: var(--lamp-b); }
+.ser-g.r-b { border-color: var(--red); } .ser-g.r-b .small { color: var(--red); }
+.ser-g.cur { border-color: var(--led); box-shadow: 0 0 0 1px var(--led); }
+.lv-grid { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+@media (max-width: 560px) { .lv-grid { grid-template-columns: minmax(0, 1fr); } }
+.lv-col { min-width: 0; display: grid; gap: 6px; align-content: start; }
+.lv-team { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.lv-team .num { margin-left: auto; font-family: var(--f-led); color: var(--led); font-size: 16px; }
+.lv-tbl { font-size: 12.5px; }
+.lv-tbl td, .lv-tbl th { padding: 3px 4px; }
+.lv-tbl td.l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 9.5em; }
+.lv-tbl .mini-ava { width: 18px; height: 18px; vertical-align: -4px; margin-right: 4px; }
+.lv-pos { display: inline-block; width: 1.4em; color: var(--muted); font-size: 11px; }
+.lv-tbl tr.now td { background: var(--led-soft); }
+.vs-result { display: grid; gap: 10px; justify-items: center; text-align: center; border-width: 2px; }
+.vs-result.win { border-color: var(--gold); box-shadow: 0 0 30px rgba(245, 197, 66, .22); }
+.vs-result.lose { border-color: var(--line-2); }
+.vr-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; max-width: 640px; }
+.vr-name { font-family: var(--f-impact); font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vr-head .vr-name:nth-child(2) { text-align: right; }
+.vr-head .vr-name:nth-child(4) { text-align: left; }
+.vr-score { font-family: var(--f-led); font-size: 34px; color: var(--led); text-shadow: 0 0 14px var(--led-glow); padding: 0 6px; }
+.vr-verdict { font-family: var(--f-impact); font-size: 22px; }
+.vs-result.win .vr-verdict { color: var(--gold); }
+.vr-mvp { display: flex; gap: 10px; align-items: center; text-align: left; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; max-width: 100%; }
+.vr-mvp > div { display: grid; min-width: 0; }
+.vr-mvp-ava { width: 54px; height: 54px; flex: none; border-radius: 50%; overflow: hidden; background: #0d1a14; box-shadow: 0 0 0 2px var(--gold); }
+.vr-mvp-k { font-family: var(--f-impact); color: var(--gold); font-size: 12px; letter-spacing: .1em; }
+@media (max-width: 480px) { .vr-name { font-size: 15px; } .vr-score { font-size: 28px; } }
+
+/* スタメン発表 */
+.lu-intro { position: fixed; inset: 0; z-index: 65; display: grid; place-items: center; padding: calc(12px + env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px)); background: rgba(3, 9, 6, .9); animation: frz .25s ease-out; cursor: pointer; }
+.lu-intro.out { opacity: 0; transition: opacity .22s; }
+.lu-box { width: min(900px, 100%); max-height: 100%; overflow: auto; display: grid; gap: 10px; }
+.lu-head { text-align: center; display: grid; gap: 2px; }
+.lu-eb { font-family: var(--f-impact); letter-spacing: .24em; font-size: 12px; color: var(--led); }
+.lu-head b { font-family: var(--f-impact); font-size: clamp(18px, 4.6vw, 28px); color: #fff; }
+.lu-cols { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: start; }
+.lu-vs { align-self: center; font-family: var(--f-impact); font-size: clamp(22px, 6vw, 44px); color: var(--led); text-shadow: 0 0 20px var(--led-glow); animation: luvs .6s .5s cubic-bezier(.2, 1.6, .4, 1) both; }
+@keyframes luvs { 0% { transform: scale(3); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+.lu-col { min-width: 0; border-radius: 12px; overflow: hidden; background: #0d1a14; border: 1px solid color-mix(in srgb, var(--tc) 60%, #000); }
+.lu-team { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: linear-gradient(90deg, color-mix(in srgb, var(--tc) 70%, #000), color-mix(in srgb, var(--tc) 25%, #0d1a14)); color: #fff; min-width: 0; }
+.lu-team b { font-family: var(--f-impact); font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.lu-team span:last-child { margin-left: auto; font-size: 11px; opacity: .85; flex: none; }
+.lu-col ol { list-style: none; margin: 0; padding: 4px 6px; display: grid; gap: 1px; }
+.lu-col li, .lu-sp { display: grid; grid-template-columns: 1.3em 1.4em 26px minmax(0, 1fr) auto; gap: 6px; align-items: center; padding: 3px 4px; font-size: 13.5px; animation: lurow .35s calc(var(--i) * 70ms + 150ms) ease-out both; }
+@keyframes lurow { 0% { transform: translateX(-14px); opacity: 0; } 100% { transform: none; opacity: 1; } }
+.lu-n { font-family: var(--f-led); color: var(--led); text-align: center; }
+.lu-pos { color: var(--muted); font-size: 12px; text-align: center; }
+.lu-ava { width: 26px; height: 26px; border-radius: 50%; overflow: hidden; background: #16281f; display: block; }
+.lu-nm { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.lu-st { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.lu-sp { margin: 2px 6px 8px; padding: 6px; border-top: 1px dashed var(--line-2); grid-template-columns: 2.7em 30px minmax(0, 1fr) auto; }
+.lu-sp .lu-ava { width: 30px; height: 30px; }
+.lu-k { font-size: 11px; color: var(--led); font-weight: 900; }
+.lu-tap { text-align: center; font-size: 11.5px; color: var(--muted); }
+@media (max-width: 560px) {
+  .lu-cols { gap: 4px; }
+  .lu-col ol { padding: 2px; }
+  .lu-col li, .lu-sp { grid-template-columns: 1.1em 20px minmax(0, 1fr); gap: 4px; font-size: 12px; padding: 2px; }
+  .lu-col li .lu-pos, .lu-col li .lu-st, .lu-sp .lu-st { display: none; }
+  .lu-ava { width: 20px; height: 20px; }
+  .lu-sp { grid-template-columns: 2.2em 22px minmax(0, 1fr); margin: 2px 2px 6px; }
+  .lu-sp .lu-ava { width: 22px; height: 22px; }
+  .lu-team { padding: 6px; gap: 5px; }
+  .lu-team b { font-size: 12.5px; }
+  .lu-team span:last-child { display: none; }
+  .lu-team .tm-logo, .lu-team .tm-dot { margin-right: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .lu-col li, .lu-sp, .lu-vs { animation: none; } }
+
+/* マジックナンバー */
+.magic { display: inline-flex; align-items: baseline; gap: 2px; margin-left: 10px; padding: 1px 9px; border-radius: 8px; font-family: var(--f-led); font-size: 14px; font-weight: 400; color: #1d1405; background: var(--led); box-shadow: 0 0 14px var(--led-glow); vertical-align: 3px; text-shadow: none; letter-spacing: 0; }
+.magic b { font-size: 18px; font-weight: 400; }
+.magic.done { background: var(--gold); font-family: var(--f-body); font-weight: 900; font-size: 12px; }
+.nw { white-space: nowrap; }

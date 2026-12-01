@@ -102,7 +102,7 @@
     const tabs = [['order', 'オーダー'], ['pitch', '投手陣'], ['roster', '登録選手']];
     const body = ST.tab === 'pitch' ? pitchTab() : ST.tab === 'roster' ? rosterTab() : orderTab();
     return '<div class="stack"><div class="panel-h" style="margin:0"><h2>' + App.teamMark(t) + esc(t.name) + '</h2>' +
-      (ST.tab !== 'roster' ? '<button class="btn small" data-act="autoArr">おまかせ編成</button>' : '') + '</div>' +
+      '<div class="row" style="gap:6px">' + (ST.tab !== 'roster' ? '<button class="btn small" data-act="autoArr">おまかせ編成</button>' : '') + '<button class="btn small" data-act="saveTeamNow" title="対戦で使えるように、いまのチームを保存">チームを保存</button></div></div>' +
       '<div class="tabs">' + tabs.map(function (x) { return '<button class="' + (ST.tab === x[0] ? 'on' : '') + '" data-act="ttab" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' +
       '<section class="panel">' + body + '</section></div>';
   };

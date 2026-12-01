@@ -26,6 +26,37 @@
     } else DS.saveLocal(App.world);
   };
 
+  /* ---------- 実行環境の機能（Claude のページで使えるもの。単体のブラウザでは null） ---------- */
+  const capP = {};
+  App.cap = function (name) {
+    if (!capP[name]) {
+      try { capP[name] = (G.claude && G.claude.use) ? Promise.resolve(G.claude.use(name)).catch(function () { return null; }) : Promise.resolve(null); }
+      catch (e) { capP[name] = Promise.resolve(null); }
+    }
+    return capP[name];
+  };
+  // ファイルを保存（Claude のページでは保存の確認が出る。単体のブラウザでは通常のダウンロード）
+  App.saveFile = function (filename, data) {
+    return App.cap('downloads').then(function (dl) {
+      if (dl) {
+        return dl.save({ filename: filename, data: data }).then(function () { App.toast('保存しました'); return true; }, function (e) {
+          const c = e && e.code;
+          if (c !== 'declined') App.toast(c === 'rate_limited' ? '少し待ってからもう一度お試しください' : 'ここでは保存できませんでした。画像は長押し（右クリック）で保存できます');
+          return false;
+        });
+      }
+      if (G.claude) { App.toast('ここでは保存できませんでした。画像は長押し（右クリック）で保存できます'); return false; }
+      try {
+        const blob = data instanceof Blob ? data : new Blob([data], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href = url; a.download = filename;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+        return true;
+      } catch (e) { App.toast('保存できませんでした'); return false; }
+    });
+  };
+
   /* ---------- 画面 ---------- */
   App.go = function (v) {
     if (App.view !== v && App.onLeave[App.view]) App.onLeave[App.view]();
@@ -54,7 +85,7 @@
       '<button class="icon-btn" data-act="settings" aria-label="設定">設定</button>';
   }
   function renderTabs() {
-    const tabs = [['home', '◆', 'ホーム'], ['success', '7', 'サクセス'], ['team', '9', 'チーム'], ['pennant', '▶', 'ペナント'], ['vault', '★', '名鑑']];
+    const tabs = [['home', '◆', 'ホーム'], ['success', '7', 'サクセス'], ['team', '9', 'チーム'], ['pennant', '▶', 'ペナント'], ['versus', 'VS', '対戦'], ['vault', '★', '名鑑']];
     $('#tabbar').innerHTML = tabs.map(function (t) {
       return '<button data-act="go" data-v="' + t[0] + '" class="' + (App.view === t[0] ? 'on' : '') + '"' + (App.world ? '' : ' disabled') + '><span class="ti">' + t[1] + '</span>' + t[2] + '</button>';
     }).join('');
@@ -409,8 +440,8 @@
     const hr = L.leaders(w, 'HR', 30).filter(function (x) { return x.t.id === t.id; })[0];
     const win = L.leaders(w, 'W', 30).filter(function (x) { return x.t.id === t.id; })[0];
     return '<div class="stack">' +
-      '<section class="hero' + (App.photo && App.photo.has('team:' + t.id) ? ' has-logo' : '') + '">' + (App.photo && App.photo.has('team:' + t.id) ? '<img class="hero-logo" src="' + App.photo.url('team:' + t.id) + '" alt="">' : '') + '<div class="eyebrow">' + st.year + ' SEASON</div><h1>' + esc(t.name) + '</h1><p>' + phase + '</p>' +
-      '<div class="row"><button class="btn primary" data-act="go" data-v="success">' + (w.success ? 'サクセスの続きへ' : 'サクセスで選手を育成') + '</button><button class="btn" data-act="go" data-v="pennant">ペナントを観る</button><button class="btn" data-act="go" data-v="team">オーダーを組む</button></div></section>' +
+      '<section class="hero' + (App.photo && App.photo.has('team:' + t.id) ? ' has-logo' : '') + '">' + (App.photo && App.photo.has('team:' + t.id) ? '<img class="hero-logo" src="' + App.photo.url('team:' + t.id) + '" alt="">' : '') + '<div class="eyebrow">' + st.year + ' SEASON</div><h1>' + esc(t.name) + (App.magicChip ? App.magicChip() : '') + '</h1><p>' + phase + '</p>' +
+      '<div class="row"><button class="btn primary" data-act="go" data-v="success">' + (w.success ? 'サクセスの続きへ' : 'サクセスで選手を育成') + '</button><button class="btn" data-act="go" data-v="pennant">ペナントを観る</button><button class="btn" data-act="go" data-v="team">オーダーを組む</button><button class="btn" data-act="go" data-v="versus">対戦する</button></div></section>' +
       '<div class="kpis">' +
       '<div class="kpi"><div class="k">順位</div><div class="v">' + (idx + 1) + '位</div></div>' +
       '<div class="kpi"><div class="k">成績</div><div class="v">' + r.W + '勝' + r.L + '敗' + (r.T ? r.T + '分' : '') + '</div></div>' +

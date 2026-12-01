@@ -289,6 +289,7 @@
       const res = EN.simulateGame({ home: hs, away: as, dh: world.season.dh, season: ph.season, stage: ph.stage, maxInn: world.season.phase === 'series' ? 30 : 12 });
       res.home = home.id; res.away = away.id;
       res.att = attendance(world, home, hs);
+      res.sides = [as, hs]; // スタメン発表用（保存はしない）
       return res;
     });
   }
@@ -456,6 +457,19 @@
     const top = arr[0];
     arr.forEach(function (x) { x.gb = ((top.W - x.W) + (x.L - top.L)) / 2; });
     return arr;
+  }
+  // 優勝決定シリーズ進出（上位2球団）へのマジックナンバー。上位2位にいるときだけ
+  // 自軍の勝ち＋ライバルの負けで減る。0 以下で進出決定
+  function magicOf(world, tid) {
+    const st = world.season;
+    if (!st || st.phase !== 'regular') return null;
+    const sd = standings(world);
+    const idx = sd.findIndex(function (x) { return x.t.id === tid; });
+    if (idx < 0 || idx > 1) return null;
+    const me = sd[idx];
+    const maxW = sd.filter(function (x) { return x.t.id !== tid; }).map(function (x) { return x.W + Math.max(0, st.games - (x.W + x.L + x.T)); }).sort(function (a, b) { return b - a; });
+    const m = (maxW[1] || 0) - me.W + 1;
+    return { m: m, clinched: m <= 0 };
   }
   function startSeries(world) {
     const st = world.season;
@@ -734,7 +748,7 @@
 
   G.DS_LEAGUE = {
     teamPower: teamPower, probableStarter: probableStarter, detectNews: detectNews,
-    REC_CATS: REC_CATS, seasonEntries: seasonEntries, mergeTop: mergeTop, careerSum: careerSum,
+    magicOf: magicOf, REC_CATS: REC_CATS, seasonEntries: seasonEntries, mergeTop: mergeTop, careerSum: careerSum, buildSide: buildSide,
     CPU_TEAMS: CPU_TEAMS, LEVELS: LEVELS, LEVEL_NAMES: LEVEL_NAMES, BAT_KEYS: BAT_KEYS, PIT_KEYS: PIT_KEYS, ROSTER_MAX: ROSTER_MAX,
     createWorld: createWorld, autoArrange: autoArrange, validateTeam: validateTeam, newSeason: newSeason, nextSeason: nextSeason,
     simulateDay: simulateDay, finalizeGame: finalizeGame, endDay: endDay, applyDeltas: applyDeltas, applyBox: applyBox,
