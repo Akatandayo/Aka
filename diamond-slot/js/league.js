@@ -353,6 +353,19 @@
       if (b.W && [10, 15, 20, 25].indexOf(s.W || 0) >= 0) push(pid, nm + 'が今季' + s.W + '勝目', (s.W || 0) >= 20);
       if (b.SV && [20, 30, 40, 50].indexOf(s.SV || 0) >= 0) push(pid, nm + 'が今季' + s.SV + 'セーブ', false);
       if ((b.pSO || 0) >= 10) push(pid, nm + 'が' + b.pSO + '奪三振の快投', (b.pSO || 0) >= 15);
+      // 歴代シーズン記録の更新（記録が残っている項目だけ）
+      const R = world.records && world.records.season;
+      if (R) {
+        if (!st.recBroken) st.recBroken = {};
+        Object.keys(REC_NAMES).forEach(function (k) {
+          const top = R[k] && R[k][0];
+          if (!top || !b[k] || st.recBroken[k + pid]) return;
+          if ((s[k] || 0) > top.v && (s[k] || 0) - b[k] <= top.v) {
+            st.recBroken[k + pid] = 1;
+            push(pid, nm + 'がシーズン' + REC_NAMES[k] + 'の球界記録を更新！（' + s[k] + '）', true);
+          }
+        });
+      }
     });
     [0, 1].forEach(function (si) {
       const tid = si === 0 ? res.away : res.home;
@@ -583,8 +596,51 @@
     if (p.type === 'B' && base > 0 && p.power >= 70 && p.traj < 3 && Math.random() < 0.25) p.traj++;
     p.years = (p.years || 1) + 1;
   }
+  /* ---------- 記録室（歴代シーズン記録・引退選手の通算） ---------- */
+  const REC_NAMES = { HR: '本塁打', H: '安打', RBI: '打点', SB: '盗塁', W: '勝利', SV: 'セーブ', HLD: 'ホールド', pSO: '奪三振' };
+  const REC_CATS = {
+    B: [['HR', '本塁打'], ['H', '安打'], ['RBI', '打点'], ['SB', '盗塁'], ['avg', '打率']],
+    P: [['W', '勝利'], ['pSO', '奪三振'], ['SV', 'セーブ'], ['HLD', 'ホールド'], ['era', '防御率']]
+  };
+  // 今季の記録候補（シーズン途中でも使う）
+  function seasonEntries(world) {
+    const st = world.season, games = st.games || 60;
+    const out = {};
+    const add = function (k, e) { (out[k] = out[k] || []).push(e); };
+    Object.keys(st.stats).forEach(function (pid) {
+      const p = world.players[pid], s = st.stats[pid];
+      if (!p || !s) return;
+      const t = teamOfPlayer(world, pid);
+      const base = { pid: pid, name: p.name, tid: t ? t.id : null, team: t ? t.short : '', y: st.year, g: games };
+      Object.keys(REC_NAMES).forEach(function (k) { if (s[k] > 0) add(k, Object.assign({ v: s[k] }, base)); });
+      if ((s.PA || 0) >= Math.round(games * 3.1) && s.AB) add('avg', Object.assign({ v: Math.round(s.H / s.AB * 1000) / 1000 }, base));
+      if ((s.OUT || 0) >= games * 3) add('era', Object.assign({ v: Math.round((s.ER || 0) * 2700 / s.OUT) / 100 }, base));
+    });
+    return out;
+  }
+  function mergeTop(list, add, k, n) {
+    const low = k === 'era';
+    return (list || []).concat(add || []).sort(function (a, b) { return low ? a.v - b.v : b.v - a.v; }).slice(0, n || 10);
+  }
+  function careerSum(p) {
+    const tot = {};
+    (p.career || []).forEach(function (c) { Object.keys(c.s).forEach(function (k) { tot[k] = (tot[k] || 0) + c.s[k]; }); });
+    return tot;
+  }
+  function retireRecord(world, p, team) {
+    if (!world.records) world.records = { season: {}, retired: [] };
+    const tot = careerSum(p);
+    if (!((tot.H || 0) >= 30 || (tot.W || 0) >= 5 || (tot.SV || 0) >= 10 || (tot.HR || 0) >= 5 || (tot.pSO || 0) >= 80)) return;
+    const keep = {};
+    ['HR', 'H', 'RBI', 'SB', 'W', 'SV', 'HLD', 'pSO', 'G', 'pG'].forEach(function (k) { if (tot[k]) keep[k] = tot[k]; });
+    world.records.retired.push({ name: p.name, team: team ? team.short : '', tid: team ? team.id : null, type: p.type, y: world.season.year, s: keep });
+    if (world.records.retired.length > 300) world.records.retired.shift();
+  }
   function archiveSeason(world) {
     const st = world.season;
+    if (!world.records) world.records = { season: {}, retired: [] };
+    const ent = seasonEntries(world);
+    Object.keys(ent).forEach(function (k) { world.records.season[k] = mergeTop(world.records.season[k], ent[k], k, 10); });
     world.teams.forEach(function (t) {
       t.roster.forEach(function (pid) {
         const p = world.players[pid], s = st.stats[pid];
@@ -607,6 +663,7 @@
       const retire = t.roster.filter(function (pid) { const p = world.players[pid]; return p.years > 13 && Math.random() < 0.5; });
       retire.forEach(function (pid) {
         const old = world.players[pid];
+        retireRecord(world, old, t);
         t.roster = t.roster.filter(function (x) { return x !== pid; });
         const np = old.type === 'B' ? DS.genBatter(lv - 2 + DS.ri(-3, 6), old.pos) : DS.genPitcher(lv - 2 + DS.ri(-3, 6), old.pos);
         np.years = 1;
@@ -621,6 +678,7 @@
         const boost = lv + 4 + Math.min(10, (world.year - 2027) * 2) + DS.ri(0, 6);
         const np = type === 'B' ? DS.genBatter(boost, old.pos) : DS.genPitcher(boost, old.pos);
         np.years = 1;
+        retireRecord(world, old, t);
         world.players[np.id] = np;
         t.roster = t.roster.map(function (id) { return id === old.id ? np.id : id; });
         delete world.players[old.id];
@@ -676,6 +734,7 @@
 
   G.DS_LEAGUE = {
     teamPower: teamPower, probableStarter: probableStarter, detectNews: detectNews,
+    REC_CATS: REC_CATS, seasonEntries: seasonEntries, mergeTop: mergeTop, careerSum: careerSum,
     CPU_TEAMS: CPU_TEAMS, LEVELS: LEVELS, LEVEL_NAMES: LEVEL_NAMES, BAT_KEYS: BAT_KEYS, PIT_KEYS: PIT_KEYS, ROSTER_MAX: ROSTER_MAX,
     createWorld: createWorld, autoArrange: autoArrange, validateTeam: validateTeam, newSeason: newSeason, nextSeason: nextSeason,
     simulateDay: simulateDay, finalizeGame: finalizeGame, endDay: endDay, applyDeltas: applyDeltas, applyBox: applyBox,

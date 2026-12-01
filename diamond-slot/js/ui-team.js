@@ -22,7 +22,7 @@
   }
   const BAT_HEAD = '<th>弾</th><th>ミ</th><th>パ</th><th>走</th><th>肩</th><th>守</th><th>捕</th><th>総合</th><th>打率</th><th>本</th><th>点</th>';
   function nameCell(p, extra) {
-    return '<td class="l"><button class="ab" style="background:none;padding:0;color:var(--chalk);font-weight:700" data-act="player" data-id="' + p.id + '">' + esc(p.name) + '</button> <span class="small muted">' + p.num + ' ' + DS.handStr(p) + '</span>' + (p.origin === 'success' || p.origin === 'import' ? ' <span class="tag succ">育成</span>' : '') + injTag(p.id) + (extra || '') + '</td>';
+    return '<td class="l"><button class="ab" style="background:none;padding:0;color:var(--chalk);font-weight:700" data-act="player" data-id="' + p.id + '"><span class="mini-ava">' + App.avatar(p) + '</span>' + esc(p.name) + '</button> <span class="small muted">' + p.num + ' ' + DS.handStr(p) + '</span>' + (p.origin === 'success' || p.origin === 'import' ? ' <span class="tag succ">育成</span>' : '') + injTag(p.id) + (extra || '') + '</td>';
   }
 
   function orderTab() {
@@ -101,7 +101,7 @@
     const t = App.userTeam();
     const tabs = [['order', 'オーダー'], ['pitch', '投手陣'], ['roster', '登録選手']];
     const body = ST.tab === 'pitch' ? pitchTab() : ST.tab === 'roster' ? rosterTab() : orderTab();
-    return '<div class="stack"><div class="panel-h" style="margin:0"><h2><span class="tm-dot" style="background:' + esc(t.color) + '"></span>' + esc(t.name) + '</h2>' +
+    return '<div class="stack"><div class="panel-h" style="margin:0"><h2>' + App.teamMark(t) + esc(t.name) + '</h2>' +
       (ST.tab !== 'roster' ? '<button class="btn small" data-act="autoArr">おまかせ編成</button>' : '') + '</div>' +
       '<div class="tabs">' + tabs.map(function (x) { return '<button class="' + (ST.tab === x[0] ? 'on' : '') + '" data-act="ttab" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' +
       '<section class="panel">' + body + '</section></div>';

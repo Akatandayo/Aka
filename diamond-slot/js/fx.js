@@ -148,7 +148,9 @@
     if (activeCut && activeCut.pri > pri) return wait(0);
     if (activeCut) activeCut.node.remove();
     const dur = o.dur || 1300;
-    const who = o.who ? '<div class="ci-who"><span class="ci-face">' + esc(o.who.charAt(0)) + '</span><span>' + esc(o.who) + '</span></div>' : '';
+    // o.face: 顔（似顔絵や写真のHTML）。o.who: 名前
+    const faceH = o.face ? '<span class="ci-face img">' + o.face + '</span>' : (o.who ? '<span class="ci-face">' + esc(o.who.charAt(0)) + '</span>' : '');
+    const who = (o.who || o.face) ? '<div class="ci-who">' + faceH + (o.who ? '<span>' + esc(o.who) + '</span>' : '') + '</div>' : '';
     const d = el('<div class="ci-band">' + who + '<div class="ci-text">' + esc(text) + '</div>' + (o.sub ? '<div class="ci-sub">' + esc(o.sub) + '</div>' : '') + '</div>', 'fx-cutin t-' + (o.theme || 'gold'));
     d.style.setProperty('--dur', dur + 'ms');
     const me = { node: d, pri: pri };
@@ -160,7 +162,7 @@
   FX.bigText = function (text, o) {
     o = o || {};
     const dur = o.dur || 1500;
-    const d = el('<div class="bt-text">' + esc(text) + '</div>' + (o.sub ? '<div class="bt-sub">' + esc(o.sub) + '</div>' : ''), 'fx-big t-' + (o.theme || 'gold'));
+    const d = el((o.face ? '<div class="bt-face">' + o.face + '</div>' : '') + '<div class="bt-text">' + esc(text) + '</div>' + (o.sub ? '<div class="bt-sub">' + esc(o.sub) + '</div>' : ''), 'fx-big t-' + (o.theme || 'gold'));
     d.style.setProperty('--dur', dur + 'ms');
     return wait(dur).then(function () { d.remove(); });
   };

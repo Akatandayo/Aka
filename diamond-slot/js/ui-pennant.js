@@ -14,6 +14,7 @@
   function W() { return App.world; }
   function team(id) { return L.teamById(W(), id); }
   function sn(p) { return DS.surname(p.name); }
+  function faceOf(pid) { const p = pid && W().players[pid]; return p ? App.avatar(p) : ''; }
   const FX = G.FX;
   // 演出の強さ（爆速は最小限）
   function lvl() { return PS.speed === 'turbo' ? 0 : PS.speed === 'fast' ? 1 : 2; }
@@ -196,7 +197,12 @@
     const res = pb.results[pb.fi];
     pb.line = [res.line[0].slice(), res.line[1].slice()];
     pb.hits = res.hits.slice(); pb.errs = res.errs.slice();
+    const news0 = (w.season.news || [])[0] || null;
     pb.results.forEach(function (r, i) { L.finalizeGame(w, r, i === pb.fi); });
+    // 球界記録の更新（その日のニュースから拾う）
+    const fresh = [];
+    for (const x of (w.season.news || [])) { if (x === news0) break; fresh.push(x); }
+    const recNews = fresh.filter(function (x) { return /球界記録/.test(x.t); });
     pb.applied = [];
     pb.finished = true; pb.playing = false;
     const phaseBefore = w.season.phase;
@@ -204,6 +210,17 @@
     App.save();
     if (App.view === 'pennant') renderView();
     let wait = PS.speed === 'turbo' ? 700 : Math.max(2400, (pb.endFx || 0) + (pb.userSide != null && pb.results[pb.fi].winner === pb.userSide ? 3600 : 400));
+    if (App.view === 'pennant' && recNews.length && PS.speed !== 'turbo') {
+      const ut0 = App.userTeam();
+      const x = recNews.find(function (n) { return n.tid === ut0.id; }) || recNews[0];
+      const at = wait;
+      wait += 2600;
+      setTimeout(function () {
+        const mine = x.tid === ut0.id;
+        if (mine) { FX.play('fanfare'); FX.fireworks(6); }
+        FX.bigText('球界新記録!!', { theme: mine ? 'rainbow' : 'dark', dur: 2300, sub: x.t.replace(/がシーズン/, '　シーズン').replace(/の球界記録を更新！/, ' '), face: x.pid && W().players[x.pid] ? App.avatar(W().players[x.pid]) : '' });
+      }, at - 300);
+    }
     const ut = App.userTeam();
     if (App.view === 'pennant' && phaseBefore === 'regular' && w.season.phase === 'series') {
       const s = w.season.series;
@@ -272,7 +289,7 @@
     [0, 1].forEach(function (si) {
       const t = si === 0 ? aw : hm;
       const runs = pb.finished ? res.score[si] : cur.s[si];
-      h += '<tr><td class="tm"><span class="tm-dot" style="background:' + esc(t.color) + '"></span>' + esc(t.short) + '</td>';
+      h += '<tr><td class="tm">' + App.teamMark(t) + esc(t.short) + '</td>';
       for (let i = 0; i < n; i++) {
         const v = pb.line[si][i];
         const isCur = !pb.finished && cur.inn === i + 1 && cur.half === si;
@@ -311,11 +328,11 @@
     let h = '<div class="matchup">';
     if (bp) {
       const s = w.season.stats[bp.id] || {};
-      h += '<div><span class="muted small">打者</span> <b>' + esc(bp.name) + '</b> <span class="small">' + todayBat(pb, bp.id) + '</span><br><span class="small muted">今季 打率' + DS.fmtAvg(s.H || 0, s.AB || 0) + ' ' + (s.HR || 0) + '本 ' + (s.RBI || 0) + '打点</span></div>';
+      h += '<div class="mu-row"><button class="mu-ava" data-act="player" data-id="' + bp.id + '" aria-label="' + esc(bp.name) + 'の詳細">' + App.avatar(bp) + '</button><div><span class="muted small">打者</span> <b>' + esc(bp.name) + '</b> <span class="small">' + todayBat(pb, bp.id) + '</span><br><span class="small muted">今季 打率' + DS.fmtAvg(s.H || 0, s.AB || 0) + ' ' + (s.HR || 0) + '本 ' + (s.RBI || 0) + '打点</span></div></div>';
     }
     if (pp) {
       const s = w.season.stats[pp.id] || {};
-      h += '<div><span class="muted small">投手</span> <b>' + esc(pp.name) + '</b> <span class="small">' + todayPit(pb, pp.id) + '</span><br><span class="small muted">今季 ' + (s.W || 0) + '勝' + (s.L || 0) + '敗' + (s.SV ? s.SV + 'S' : '') + ' 防御率' + DS.fmtERA(s.ER || 0, s.OUT || 0) + '</span></div>';
+      h += '<div class="mu-row"><button class="mu-ava" data-act="player" data-id="' + pp.id + '" aria-label="' + esc(pp.name) + 'の詳細">' + App.avatar(pp) + '</button><div><span class="muted small">投手</span> <b>' + esc(pp.name) + '</b> <span class="small">' + todayPit(pb, pp.id) + '</span><br><span class="small muted">今季 ' + (s.W || 0) + '勝' + (s.L || 0) + '敗' + (s.SV ? s.SV + 'S' : '') + ' 防御率' + DS.fmtERA(s.ER || 0, s.OUT || 0) + '</span></div></div>';
     }
     if (!bp && !pp) h += '<div class="small muted">プレイボールを待っています</div>';
     return h + '</div>';
@@ -381,7 +398,7 @@
     const box = function (title, key, fmt) {
       const l = L.leaders(w, key, 5);
       return '<div class="lead-box"><h4>' + title + '</h4><ol>' + (l.length ? l.map(function (x, i) {
-        return '<li class="' + (x.t.id === ut.id ? 'mine' : '') + '"><span class="muted small">' + (i + 1) + '</span><button class="nm" style="background:none;border:0;padding:0;text-align:left;color:inherit" data-act="player" data-id="' + x.p.id + '">' + esc(sn(x.p)) + ' <span class="small muted">' + esc(x.t.short) + '</span></button><span class="v">' + (fmt ? fmt(x.v) : x.v) + '</span></li>';
+        return '<li class="' + (x.t.id === ut.id ? 'mine' : '') + '"><span class="muted small">' + (i + 1) + '</span><button class="nm" style="background:none;border:0;padding:0;text-align:left;color:inherit" data-act="player" data-id="' + x.p.id + '"><span class="mini-ava">' + App.avatar(x.p) + '</span>' + esc(sn(x.p)) + ' <span class="small muted">' + esc(x.t.short) + '</span></button><span class="v">' + (fmt ? fmt(x.v) : x.v) + '</span></li>';
       }).join('') : '<li class="muted small">規定到達者なし</li>') + '</ol></div>';
     };
     const tabs = '<div class="seg" style="margin-bottom:8px"><button class="' + (PS.lead === 'bat' ? 'on' : '') + '" data-act="penLead" data-v="bat">打撃</button><button class="' + (PS.lead === 'pit' ? 'on' : '') + '" data-act="penLead" data-v="pit">投手</button></div>';
@@ -394,10 +411,10 @@
     const bats = ps.filter(function (p) { const s = w.season.stats[p.id]; return p.type === 'B' && s && s.PA; }).sort(function (a, b) { return (w.season.stats[b.id].PA || 0) - (w.season.stats[a.id].PA || 0); });
     const pits = ps.filter(function (p) { const s = w.season.stats[p.id]; return p.type === 'P' && s && s.pG; }).sort(function (a, b) { return (w.season.stats[b.id].OUT || 0) - (w.season.stats[a.id].OUT || 0); });
     let h = '<div class="tbl-wrap"><table class="tbl"><tr><th class="l">野手</th><th>試合</th><th>打席</th><th>打率</th><th>本</th><th>点</th><th>盗</th><th>OPS</th></tr>';
-    bats.forEach(function (p) { const s = w.season.stats[p.id]; h += '<tr class="click" data-act="player" data-id="' + p.id + '"><td class="l">' + esc(p.name) + '</td><td>' + (s.G || 0) + '</td><td>' + s.PA + '</td><td>' + DS.fmtAvg(s.H || 0, s.AB || 0) + '</td><td>' + (s.HR || 0) + '</td><td>' + (s.RBI || 0) + '</td><td>' + (s.SB || 0) + '</td><td>' + (s.AB ? L.batLine(s).ops.toFixed(3) : '-') + '</td></tr>'; });
+    bats.forEach(function (p) { const s = w.season.stats[p.id]; h += '<tr class="click" data-act="player" data-id="' + p.id + '"><td class="l"><span class="mini-ava">' + App.avatar(p) + '</span>' + esc(p.name) + '</td><td>' + (s.G || 0) + '</td><td>' + s.PA + '</td><td>' + DS.fmtAvg(s.H || 0, s.AB || 0) + '</td><td>' + (s.HR || 0) + '</td><td>' + (s.RBI || 0) + '</td><td>' + (s.SB || 0) + '</td><td>' + (s.AB ? L.batLine(s).ops.toFixed(3) : '-') + '</td></tr>'; });
     if (!bats.length) h += '<tr><td class="l muted" colspan="8">まだ出場記録がありません</td></tr>';
     h += '</table></div><div class="tbl-wrap" style="margin-top:10px"><table class="tbl"><tr><th class="l">投手</th><th>登板</th><th>勝</th><th>敗</th><th>S</th><th>H</th><th>回</th><th>防御率</th><th>奪三振</th></tr>';
-    pits.forEach(function (p) { const s = w.season.stats[p.id]; h += '<tr class="click" data-act="player" data-id="' + p.id + '"><td class="l">' + esc(p.name) + '</td><td>' + (s.pG || 0) + '</td><td>' + (s.W || 0) + '</td><td>' + (s.L || 0) + '</td><td>' + (s.SV || 0) + '</td><td>' + (s.HLD || 0) + '</td><td>' + DS.fmtIP(s.OUT || 0) + '</td><td>' + DS.fmtERA(s.ER || 0, s.OUT || 0) + '</td><td>' + (s.pSO || 0) + '</td></tr>'; });
+    pits.forEach(function (p) { const s = w.season.stats[p.id]; h += '<tr class="click" data-act="player" data-id="' + p.id + '"><td class="l"><span class="mini-ava">' + App.avatar(p) + '</span>' + esc(p.name) + '</td><td>' + (s.pG || 0) + '</td><td>' + (s.W || 0) + '</td><td>' + (s.L || 0) + '</td><td>' + (s.SV || 0) + '</td><td>' + (s.HLD || 0) + '</td><td>' + DS.fmtIP(s.OUT || 0) + '</td><td>' + DS.fmtERA(s.ER || 0, s.OUT || 0) + '</td><td>' + (s.pSO || 0) + '</td></tr>'; });
     if (!pits.length) h += '<tr><td class="l muted" colspan="9">まだ登板記録がありません</td></tr>';
     return h + '</table></div>';
   }
@@ -415,7 +432,7 @@
   function standTable() {
     const sd = L.standings(W());
     return '<div class="tbl-wrap"><table class="tbl"><tr><th class="l">順</th><th class="l">球団</th><th>勝</th><th>敗</th><th>分</th><th>勝率</th><th>差</th><th class="l">直近</th></tr>' + sd.map(function (x, i) {
-      return '<tr class="' + (x.t.isUser ? 'me' : '') + '"><td class="l">' + (i + 1) + '</td><td class="l"><span class="tm-dot" style="background:' + esc(x.t.color) + '"></span>' + esc(x.t.short) + '</td><td>' + x.W + '</td><td>' + x.L + '</td><td>' + x.T + '</td><td>' + x.pct.toFixed(3).replace(/^0/, '') + '</td><td>' + (i === 0 ? '-' : x.gb.toFixed(1)) + '</td><td class="l"><span class="form">' + x.hist.map(function (h) { return '<i class="' + h + '"></i>'; }).join('') + '</span></td></tr>';
+      return '<tr class="' + (x.t.isUser ? 'me' : '') + '"><td class="l">' + (i + 1) + '</td><td class="l">' + App.teamMark(x.t) + esc(x.t.short) + '</td><td>' + x.W + '</td><td>' + x.L + '</td><td>' + x.T + '</td><td>' + x.pct.toFixed(3).replace(/^0/, '') + '</td><td>' + (i === 0 ? '-' : x.gb.toFixed(1)) + '</td><td class="l"><span class="form">' + x.hist.map(function (h) { return '<i class="' + h + '"></i>'; }).join('') + '</span></td></tr>';
     }).join('') + '</table></div>';
   }
   function seasonDoneHtml() {
@@ -497,12 +514,12 @@
             FX.flash(opp ? '#300' : '#fff', 420); FX.shake(opp ? 1 : 2);
             if (!opp) FX.fireworks(L2 === 2 ? 5 : 2, mine ? [pb.colors[ev.side], '#fff', '#ffe27a'] : null);
             const ms = (s.HR || 0) % 10 === 0 && s.HR ? '　節目の' : '　';
-            FX.bigText(ev.runs === 4 ? 'GRAND SLAM!!' : 'HOME RUN!!', { theme: opp ? 'dark' : (ev.runs === 4 || ms !== '　' ? 'rainbow' : 'gold'), dur: L2 === 2 ? 1700 : 1000, sub: (bat ? sn(bat) : '') + ms + '第' + (s.HR || 1) + '号 ' + kinds });
+            FX.bigText(ev.runs === 4 ? 'GRAND SLAM!!' : 'HOME RUN!!', { theme: opp ? 'dark' : (ev.runs === 4 || ms !== '　' ? 'rainbow' : 'gold'), dur: L2 === 2 ? 1700 : 1000, sub: (bat ? sn(bat) : '') + ms + '第' + (s.HR || 1) + '号 ' + kinds, face: L2 === 2 ? faceOf(ev.bat) : '' });
           }, PS.speed === 'slow' ? 1500 : PS.speed === 'fast' ? 600 : 1050);
         }
       } else if (ev.hit) {
         if (L2 > 0) FX.play(mine || us == null ? 'cheer' : 'tick');
-        if (ev.runs && L2 === 2 && !opp) { FX.cutin('タイムリー!!', { theme: 'orange', dur: 1100, sub: (bat ? sn(bat) : '') + '　' + ev.runs + '点', sound: false }); extra = 1.9; }
+        if (ev.runs && L2 === 2 && !opp) { FX.cutin('タイムリー!!', { theme: 'orange', dur: 1100, sub: (bat ? sn(bat) : '') + '　' + ev.runs + '点', face: faceOf(ev.bat), sound: false }); extra = 1.9; }
         else if (ev.bk === '3B' && L2 === 2) { FX.cutin('スリーベース!!', { theme: 'green', dur: 900, sound: false }); extra = 1.5; }
       } else if (ev.bk === 'K') {
         if (L2 > 0) FX.play('strike');
@@ -516,14 +533,14 @@
         const key = function (k) { const kk = ev.bat + k; if (pb.ms[kk]) return false; pb.ms[kk] = 1; return true; };
         const singles = (b.H || 0) - (b.D || 0) - (b.T || 0) - (b.HR || 0);
         const delay = ev.bk === 'HR' ? 2900 : 1000;
-        if (singles >= 1 && b.D >= 1 && b.T >= 1 && b.HR >= 1 && key('cyc')) { setTimeout(function () { FX.play('fanfare'); FX.fireworks(6); FX.bigText('サイクル安打!!', { theme: 'rainbow', dur: 1900, sub: bat ? bat.name : '' }); }, delay); extra = Math.max(extra, 4.5); }
-        else if ((b.HR || 0) === 2 && ev.bk === 'HR' && key('hr2')) { setTimeout(function () { FX.cutin('本日2本目!!', { theme: opp ? 'dark' : 'gold', dur: 1200, pri: 2, sub: bat ? sn(bat) : '' }); }, delay + 200); extra = Math.max(extra, 4); }
-        else if ((b.H || 0) === 3 && ev.hit && key('h3')) { setTimeout(function () { FX.cutin('猛打賞!!', { theme: opp ? 'dark' : 'green', dur: 1100, pri: 1, sub: bat ? sn(bat) + '　3安打目' : '' }); }, delay); extra = Math.max(extra, 2.4); }
+        if (singles >= 1 && b.D >= 1 && b.T >= 1 && b.HR >= 1 && key('cyc')) { setTimeout(function () { FX.play('fanfare'); FX.fireworks(6); FX.bigText('サイクル安打!!', { theme: 'rainbow', dur: 1900, sub: bat ? bat.name : '', face: faceOf(ev.bat) }); }, delay); extra = Math.max(extra, 4.5); }
+        else if ((b.HR || 0) === 2 && ev.bk === 'HR' && key('hr2')) { setTimeout(function () { FX.cutin('本日2本目!!', { theme: opp ? 'dark' : 'gold', dur: 1200, pri: 2, sub: bat ? sn(bat) : '', face: faceOf(ev.bat) }); }, delay + 200); extra = Math.max(extra, 4); }
+        else if ((b.H || 0) === 3 && ev.hit && key('h3')) { setTimeout(function () { FX.cutin('猛打賞!!', { theme: opp ? 'dark' : 'green', dur: 1100, pri: 1, sub: bat ? sn(bat) + '　3安打目' : '', face: faceOf(ev.bat) }); }, delay); extra = Math.max(extra, 2.4); }
       }
     } else if (ev.t === 'sb' && ev.cls === 'run' && mine && L2 === 2) {
       FX.cutin('盗塁成功!', { theme: 'green', dur: 800 }); extra = 1.4;
     } else if (ev.t === 'sub' && L2 === 2 && ev.side === us && /投手交代/.test(ev.text)) {
-      FX.cutin('投手交代', { theme: 'blue', dur: 900, sub: ev.text.replace(/^【投手交代】[^：]*：/, ''), pri: 0 }); extra = 1.4;
+      FX.cutin('投手交代', { theme: 'blue', dur: 900, sub: ev.text.replace(/^【投手交代】[^：]*：/, ''), pri: 0, face: ev.d.length && ev.d[0][1] === 'pG' ? faceOf(ev.d[0][0]) : '' }); extra = 1.4;
     } else if (ev.t === 'sub' && L2 === 2 && ev.side === us && /代打/.test(ev.text)) {
       FX.cutin('代打！', { theme: 'orange', dur: 900, sub: ev.text.replace(/^【代打】[^：]*：/, ''), pri: 0 }); extra = 1.4;
     }
@@ -550,7 +567,7 @@
       if (walkoff && L2 > 0) {
         FX.play(us === 0 ? 'groan' : 'bigcheer'); FX.shake(2);
         if (us !== 0) FX.fireworks(4);
-        FX.bigText('サヨナラ!!', { theme: us === 0 ? 'dark' : 'rainbow', dur: 1700, sub: (w.players[last.bat] ? sn(w.players[last.bat]) : '') });
+        FX.bigText('サヨナラ!!', { theme: us === 0 ? 'dark' : 'rainbow', dur: 1700, sub: (w.players[last.bat] ? sn(w.players[last.bat]) : ''), face: faceOf(last.bat) });
       }
       // 投手の大記録
       let rec = null;
@@ -559,15 +576,15 @@
         if (used.length !== 1 || res.winner !== si) return;
         const b = pb.box[used[0].pid] || {};
         const nm = w.players[used[0].pid] ? w.players[used[0].pid].name : '';
-        if (res.hits[1 - si] === 0) rec = { t: !(b.pBB || 0) && !res.errs[si] ? '完全試合!!!' : 'ノーヒットノーラン!!', nm: nm, big: true, mineSide: si === us };
-        else if (!(b.pR || 0)) rec = { t: '完封勝利!!', nm: nm, big: false, mineSide: si === us };
+        if (res.hits[1 - si] === 0) rec = { t: !(b.pBB || 0) && !res.errs[si] ? '完全試合!!!' : 'ノーヒットノーラン!!', nm: nm, big: true, mineSide: si === us, pid: used[0].pid };
+        else if (!(b.pR || 0)) rec = { t: '完封勝利!!', nm: nm, big: false, mineSide: si === us, pid: used[0].pid };
       });
       let t1 = t0;
       if (rec && L2 > 0) {
         t1 += rec.big ? 2200 : 1300;
         setTimeout(function () {
-          if (rec.big) { FX.play('fanfare'); FX.fireworks(8); FX.bigText(rec.t, { theme: rec.mineSide || us == null ? 'rainbow' : 'dark', dur: 2000, sub: rec.nm }); }
-          else FX.cutin(rec.t, { theme: rec.mineSide || us == null ? 'gold' : 'dark', dur: 1200, sub: rec.nm, pri: 2 });
+          if (rec.big) { FX.play('fanfare'); FX.fireworks(8); FX.bigText(rec.t, { theme: rec.mineSide || us == null ? 'rainbow' : 'dark', dur: 2000, sub: rec.nm, face: faceOf(rec.pid) }); }
+          else FX.cutin(rec.t, { theme: rec.mineSide || us == null ? 'gold' : 'dark', dur: 1200, sub: rec.nm, pri: 2, face: faceOf(rec.pid) });
         }, t0);
       }
       pb.endFx = t1 + 1800;
@@ -651,7 +668,7 @@
     [0, 1].forEach(function (si) {
       const tid = si === 0 ? res.away : res.home;
       const tm = team(tid);
-      h += '<h3 style="margin:10px 0 6px"><span class="tm-dot" style="background:' + esc(tm.color) + '"></span>' + esc(tm.name) + '　' + res.score[si] + '点</h3><div class="tbl-wrap"><table class="tbl"><tr><th class="l">打者</th><th>打数</th><th>安打</th><th>本</th><th>打点</th><th>四死</th><th>三振</th></tr>';
+      h += '<h3 style="margin:10px 0 6px">' + App.teamMark(tm) + esc(tm.name) + '　' + res.score[si] + '点</h3><div class="tbl-wrap"><table class="tbl"><tr><th class="l">打者</th><th>打数</th><th>安打</th><th>本</th><th>打点</th><th>四死</th><th>三振</th></tr>';
       order.forEach(function (pid) {
         const t = L.teamOfPlayer(w, pid); if (!t || t.id !== tid) return;
         const b = pb.box[pid] || {};

@@ -23,6 +23,9 @@
   }
   App.avatar = function (p, opt) {
     opt = opt || {};
+    // 写真が設定されていれば写真を使う（opt.photo: プレビュー用URL / null で写真を使わない）
+    const ph = opt.photo !== undefined ? opt.photo : (App.photo ? App.photo.url(p.id) : null);
+    if (ph) return '<img class="ava ava-photo" src="' + esc(ph) + '" alt="" draggable="false">';
     const r = rng(hash(p.id || p.name));
     const skin = SKIN[Math.floor(r() * SKIN.length)];
     const hair = HAIR[Math.floor(r() * HAIR.length)];
@@ -32,7 +35,7 @@
     const eyeBlack = r() < 0.16, stubble = r() < 0.14 && (p.years || 1) > 4, sideburn = r() < 0.5;
     const face = r() < 0.5 ? 15 : 14;
     const sk2 = darken(skin, 0.82);
-    let s = '<svg class="ava" viewBox="0 0 64 64" aria-hidden="true">';
+    let s = '<svg class="ava" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true">';
     // ユニフォーム
     s += '<path d="M6,64 C8,50 19,45.5 32,45.5 C45,45.5 56,50 58,64 Z" fill="#f2efe6"/>';
     s += '<path d="M6,64 C8,50 19,45.5 32,45.5 C45,45.5 56,50 58,64" fill="none" stroke="' + tc + '" stroke-width="1.6"/>';
@@ -98,7 +101,7 @@
     const tag = opt.button === false ? 'div' : 'button';
     return '<' + tag + ' class="tcard r-' + rr.k + (opt.big ? ' big' : '') + '"' + (tag === 'button' ? ' data-act="player" data-id="' + p.id + '"' : '') + ' style="--tc:' + tc + '">' +
       '<div class="tc-in"><div class="tc-top"><span class="tc-pos">' + DS.POS[p.pos].s + '</span><span class="tc-rar">' + rr.n + '</span><span class="tc-ov">' + App.rk(ov) + '<b>' + ov + '</b></span></div>' +
-      '<div class="tc-ava">' + App.avatar(p) + '</div>' +
+      '<div class="tc-ava">' + App.avatar(p, opt.photo !== undefined ? { photo: opt.photo } : null) + '</div>' +
       '<div class="tc-name">' + esc(p.name) + '</div>' +
       '<div class="tc-sub">' + esc(team ? team.short + '所属' : '名鑑') + (p.draft ? '・' + esc(p.draft.replace('ドラフト', 'D')) : '') + '</div>' +
       '<div class="tc-stats">' + mini + '</div>' +
@@ -120,7 +123,7 @@
     const ra = w.season.rec[aw.id], rh = w.season.rec[hm.id];
     const side = function (t, rec, sp) {
       const s = sp ? (w.season.stats[sp.id] || {}) : {};
-      return '<div class="vs-team"><div class="vs-name"><span class="tm-dot" style="background:' + esc(t.color) + '"></span>' + esc(t.name) + '</div><div class="small muted">' + rec.W + '勝' + rec.L + '敗' + (rec.T ? rec.T + '分' : '') + '</div>' +
+      return '<div class="vs-team"><div class="vs-name">' + App.teamMark(t) + esc(t.name) + '</div><div class="small muted">' + rec.W + '勝' + rec.L + '敗' + (rec.T ? rec.T + '分' : '') + '</div>' +
         (sp ? '<div class="vs-sp"><div class="vs-ava">' + App.avatar(sp) + '</div><div><div class="small muted">予告先発</div><b>' + esc(sp.name) + '</b><div class="small muted">' + (s.W || 0) + '勝' + (s.L || 0) + '敗 防' + DS.fmtERA(s.ER || 0, s.OUT || 0) + '</div></div></div>' : '') + '</div>';
     };
     return '<div class="vscard">' +
@@ -179,6 +182,203 @@
     return '<div class="tbl-wrap"><table class="tbl"><tr><th class="l">球団</th>' + idx.map(function (i) { return '<th>' + i + '試合</th>'; }).join('') + '</tr>' +
       w.teams.map(function (t) { return '<tr class="' + (t.isUser ? 'me' : '') + '"><td class="l">' + esc(t.short) + '</td>' + idx.map(function (i) { const v = tr[i].v[t.id] || 0; return '<td>' + (v > 0 ? '+' + v : v) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table></div>';
   };
+  /* ---------- 選手カードを画像（PNG）にする ---------- */
+  const RK_COL = { S: '#ff6fd8', A: '#ff5a5f', B: '#ff8c42', C: '#ffc53d', D: '#d4dc4a', E: '#7ed957', F: '#4cb3ff', G: '#98a3ae' };
+  const FRAME = {
+    N: ['#6a7a72', '#2c3a33', '#56665e'],
+    C: ['#e0a070', '#8a5028', '#d08a58'],
+    B: ['#f4f6f8', '#8f9aa6', '#e6eaee', '#7c8792'],
+    A: ['#fff1a8', '#f5c542', '#a8730e', '#ffe27a'],
+    S: ['#ff9ae0', '#ffe27a', '#9ec8ff', '#ff6fd8'],
+    L: ['#ff3b3b', '#ffb52e', '#f5e642', '#3dbb6c', '#3f8cff', '#a07cff', '#ff3b3b']
+  };
+  const AB_COL = { g: ['#ffe27a', '#c8901a', '#3a2603'], b: ['#2d6fe0', '#2d6fe0', '#fff'], r: ['#d9363e', '#d9363e', '#fff'], br: ['#2d6fe0', '#d9363e', '#fff'], gr: ['#23874b', '#23874b', '#fff'] };
+  function rrect(ctx, x, y, w, h, r) {
+    ctx.beginPath(); ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+  }
+  function loadImg(src) { return new Promise(function (res) { const im = new Image(); im.onload = function () { res(im); }; im.onerror = function () { res(null); }; im.src = src; }); }
+  function mixHex(a, b, k) {
+    const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
+    const c = [16, 8, 0].map(function (sh) { return Math.round(((pa >> sh) & 255) * k + ((pb >> sh) & 255) * (1 - k)); });
+    return '#' + c.map(function (v) { return v.toString(16).padStart(2, '0'); }).join('');
+  }
+  function fitFont(ctx, text, maxW, size, tpl) {
+    let sz = size;
+    ctx.font = tpl.replace('%s', sz);
+    while (ctx.measureText(text).width > maxW && sz > 12) { sz -= 2; ctx.font = tpl.replace('%s', sz); }
+  }
+  async function drawCard(p, withFace) {
+    const W0 = 600, H0 = 840;
+    const cv = document.createElement('canvas'); cv.width = W0; cv.height = H0;
+    const ctx = cv.getContext('2d');
+    const IMPACT = '"Dela Gothic One", "Hiragino Sans", sans-serif', LED = '"DotGothic16", monospace', BODY = '"Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic", sans-serif';
+    const w = App.world, ov = DS.overall(p), rar = App.rarity(ov);
+    const team = w ? L.teamOfPlayer(w, p.id) : null, tc = team ? team.color : '#3e7cb1';
+    // 外枠
+    const st = FRAME[rar.k];
+    const g = ctx.createLinearGradient(0, 0, W0, H0);
+    st.forEach(function (c, i) { g.addColorStop(i / (st.length - 1), c); });
+    rrect(ctx, 0, 0, W0, H0, 36); ctx.fillStyle = g; ctx.fill();
+    // 内側
+    const ix = 18, iy = 18, iw = W0 - 36, ih = H0 - 36;
+    ctx.save(); rrect(ctx, ix, iy, iw, ih, 26); ctx.clip();
+    const g2 = ctx.createLinearGradient(0, iy, 0, iy + ih);
+    g2.addColorStop(0, mixHex(tc, '#0d1a14', 0.5)); g2.addColorStop(0.56, '#0d1a14'); g2.addColorStop(1, '#08120d');
+    ctx.fillStyle = g2; ctx.fillRect(ix, iy, iw, ih);
+    ctx.globalAlpha = 0.09; ctx.fillStyle = '#fff';
+    for (let i = 0; i < 18; i++) {
+      const a0 = i / 18 * Math.PI * 2, a1 = a0 + Math.PI / 30;
+      ctx.beginPath(); ctx.moveTo(W0 / 2, 270);
+      ctx.lineTo(W0 / 2 + Math.cos(a0) * 700, 270 + Math.sin(a0) * 700); ctx.lineTo(W0 / 2 + Math.cos(a1) * 700, 270 + Math.sin(a1) * 700);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+    // 上段：守備位置・レア度・総合
+    ctx.textBaseline = 'middle';
+    rrect(ctx, 40, 40, 78, 42, 10); ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = '900 24px ' + BODY; ctx.textAlign = 'center'; ctx.fillText(DS.POS[p.pos].s, 79, 62);
+    ctx.textAlign = 'left'; ctx.font = '22px ' + IMPACT; ctx.fillText(rar.n, 132, 62);
+    const rk = DS.rankOf(ov);
+    ctx.textAlign = 'right'; ctx.font = '40px ' + LED; ctx.fillStyle = '#fff'; ctx.fillText(String(ov), W0 - 40, 63);
+    const nw = ctx.measureText(String(ov)).width;
+    ctx.font = '50px ' + LED; ctx.fillStyle = RK_COL[rk]; ctx.fillText(rk, W0 - 50 - nw, 61);
+    // 顔
+    const cx = W0 / 2, cy = 272, R = 160;
+    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.clip();
+    ctx.fillStyle = '#16281f'; ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+    const bg = ctx.createRadialGradient(cx, cy - 70, 10, cx, cy, R);
+    bg.addColorStop(0, 'rgba(255,255,255,.3)'); bg.addColorStop(1, 'rgba(0,0,0,.3)');
+    ctx.fillStyle = bg; ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+    let im = null;
+    const purl = App.photo && App.photo.url(p.id);
+    if (purl) im = await loadImg(purl);
+    else if (withFace) im = await loadImg('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(App.avatar(p, { photo: null })));
+    if (im) ctx.drawImage(im, cx - R, cy - R, R * 2, R * 2);
+    else { ctx.fillStyle = tc; ctx.font = '150px ' + IMPACT; ctx.textAlign = 'center'; ctx.fillText(p.name.charAt(0), cx, cy + 8); }
+    ctx.restore();
+    ctx.lineWidth = 7; ctx.strokeStyle = 'rgba(255,255,255,.4)';
+    ctx.beginPath(); ctx.arc(cx, cy, R + 3.5, 0, Math.PI * 2); ctx.stroke();
+    if (p.num) {
+      const bx = cx + R * 0.58, by = cy + R * 0.62;
+      rrect(ctx, bx, by, 84, 50, 12); ctx.fillStyle = '#ffb52e'; ctx.fill();
+      ctx.fillStyle = '#1d1405'; ctx.font = '32px ' + LED; ctx.textAlign = 'center'; ctx.fillText(String(p.num), bx + 42, by + 26);
+    }
+    // 名前
+    ctx.textAlign = 'center';
+    fitFont(ctx, p.name, iw - 60, 52, '%spx ' + IMPACT);
+    ctx.lineJoin = 'round'; ctx.lineWidth = 9; ctx.strokeStyle = 'rgba(0,0,0,.6)';
+    ctx.strokeText(p.name, cx, 490); ctx.fillStyle = '#fff'; ctx.fillText(p.name, cx, 490);
+    const sub = [team ? team.name : '名鑑', DS.POS[p.pos].n, DS.handStr(p)].concat(p.draft ? [p.draft] : []).join('・');
+    fitFont(ctx, sub, iw - 60, 21, '700 %spx ' + BODY);
+    ctx.fillStyle = '#b9cdc1'; ctx.fillText(sub, cx, 534);
+    // 能力
+    const cells = p.type === 'B'
+      ? [['弾道', null, String(p.traj)], ['ミート', p.meet], ['パワー', p.power], ['走力', p.speed], ['肩力', p.arm], ['守備', p.field]]
+      : [['球速', null, p.velo + 'km'], ['コントロール', p.ctrl], ['スタミナ', p.stam], ['変化球', null, String(DS.breakSum(p))]];
+    const cols = p.type === 'B' ? 3 : 4, cw = (iw - 44 - (cols - 1) * 8) / cols, ch = 62;
+    cells.forEach(function (c, i) {
+      const x = ix + 22 + (i % cols) * (cw + 8), y = 566 + Math.floor(i / cols) * (ch + 8);
+      rrect(ctx, x, y, cw, ch, 10); ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.fill();
+      ctx.textAlign = 'left'; ctx.fillStyle = '#94ad9f'; ctx.font = '700 15px ' + BODY; ctx.fillText(c[0], x + 10, y + 16);
+      if (c[1] != null) {
+        const r2 = DS.rankOf(c[1]);
+        ctx.font = '34px ' + LED; ctx.fillStyle = RK_COL[r2]; ctx.fillText(r2, x + 10, y + 42);
+        ctx.font = '24px ' + LED; ctx.fillStyle = '#edf3ea'; ctx.textAlign = 'right'; ctx.fillText(String(c[1]), x + cw - 10, y + 43);
+      } else { ctx.font = '28px ' + LED; ctx.fillStyle = '#ffb52e'; ctx.textAlign = 'right'; ctx.fillText(c[2], x + cw - 10, y + 42); }
+    });
+    let y0 = 566 + Math.ceil(cells.length / cols) * (ch + 8) + 6;
+    if (p.type === 'P' && p.pitches.length) {
+      const txt = p.pitches.map(function (x) { return DS.PITCHES[x.k].n + x.lv; }).join('  ');
+      ctx.textAlign = 'center'; fitFont(ctx, txt, iw - 50, 18, '700 %spx ' + BODY); ctx.fillStyle = '#c7d8cd'; ctx.fillText(txt, cx, y0 + 10); y0 += 30;
+    }
+    // 特殊能力チップ（最大2行）
+    const order = { g: 0, b: 1, br: 2, gr: 3, r: 4 };
+    const abs = p.sp.filter(function (id) { return ABIL[id]; }).sort(function (a, b) { return order[ABIL[a].k] - order[ABIL[b].k]; });
+    ctx.font = '700 17px ' + BODY;
+    const chips = abs.map(function (id) { const n = App.abName(p, id); return { n: n, k: ABIL[id].k, w: ctx.measureText(n).width + 22 }; });
+    const rows = [[]]; let rowW = 0; const maxW = iw - 40;
+    chips.forEach(function (c) {
+      if (rowW + c.w > maxW && rows[rows.length - 1].length) { if (rows.length >= 2) return; rows.push([]); rowW = 0; }
+      if (rowW + c.w > maxW) return;
+      rows[rows.length - 1].push(c); rowW += c.w + 6;
+    });
+    const shown = rows.reduce(function (n, r) { return n + r.length; }, 0);
+    rows.forEach(function (r, ri) {
+      if (!r.length) return;
+      const tw = r.reduce(function (s2, c) { return s2 + c.w; }, 0) + (r.length - 1) * 6;
+      let x = cx - tw / 2; const y = y0 + ri * 36;
+      r.forEach(function (c) {
+        const col = AB_COL[c.k];
+        const gg = ctx.createLinearGradient(x, 0, x + c.w, 0);
+        if (c.k === 'br') { gg.addColorStop(0, col[0]); gg.addColorStop(0.5, col[0]); gg.addColorStop(0.5, col[1]); gg.addColorStop(1, col[1]); }
+        else { gg.addColorStop(0, col[0]); gg.addColorStop(1, col[1]); }
+        rrect(ctx, x, y, c.w, 30, 7); ctx.fillStyle = gg; ctx.fill();
+        ctx.fillStyle = col[2]; ctx.textAlign = 'center'; ctx.fillText(c.n, x + c.w / 2, y + 16);
+        x += c.w + 6;
+      });
+    });
+    if (!abs.length) { ctx.fillStyle = '#6c8577'; ctx.textAlign = 'center'; ctx.fillText('特殊能力なし', cx, y0 + 16); }
+    else if (shown < abs.length) { ctx.fillStyle = '#94ad9f'; ctx.font = '700 15px ' + BODY; ctx.textAlign = 'center'; ctx.fillText('ほか ' + (abs.length - shown) + '個', cx, y0 + rows.length * 36 + 10); }
+    // フッター
+    ctx.font = '17px ' + IMPACT; ctx.fillStyle = 'rgba(255,255,255,.5)';
+    ctx.textAlign = 'left'; ctx.fillText('DIAMOND SLOT', 44, H0 - 46);
+    ctx.textAlign = 'right'; ctx.font = '18px ' + LED; ctx.fillText((w ? w.year : '') + (p.titles && p.titles.length ? '  ★' + p.titles.length : ''), W0 - 44, H0 - 46);
+    // ホロ
+    if ('ASL'.indexOf(rar.k) >= 0) {
+      ctx.save(); rrect(ctx, ix, iy, iw, ih, 26); ctx.clip();
+      const hg = ctx.createLinearGradient(0, 0, W0, H0);
+      hg.addColorStop(0.3, 'rgba(255,255,255,0)'); hg.addColorStop(0.45, rar.k === 'A' ? 'rgba(255,240,180,.16)' : 'rgba(255,150,230,.18)');
+      hg.addColorStop(0.52, 'rgba(160,210,255,.16)'); hg.addColorStop(0.66, 'rgba(255,255,255,0)');
+      ctx.fillStyle = hg; ctx.fillRect(0, 0, W0, H0); ctx.restore();
+    }
+    return cv.toDataURL('image/png');
+  }
+  App.cardImage = async function (p) {
+    try {
+      if (document.fonts && document.fonts.load) await Promise.all(['40px "Dela Gothic One"', '30px "DotGothic16"', '700 20px "Zen Kaku Gothic New"', '900 20px "Zen Kaku Gothic New"'].map(function (f) { return document.fonts.load(f).catch(function () { return null; }); }));
+    } catch (e) { /* 読めなくても既定フォントで描く */ }
+    try { return await drawCard(p, true); }
+    catch (e) {
+      try { return await drawCard(p, false); } catch (e2) { return null; }
+    }
+  };
+  let lastCard = null;
+  function dataToFile(d, name) {
+    try {
+      const bin = atob(d.slice(d.indexOf(',') + 1));
+      const u = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      return new File([u], name, { type: 'image/png' });
+    } catch (e) { return null; }
+  }
+  App.actions.cardImage = function (el) {
+    const w = App.world, pid = el.dataset.id;
+    const p = w.players[pid] || (w.success && w.success.p && w.success.p.id === pid ? w.success.p : null);
+    if (!p) return;
+    App.toast('カード画像を作っています…');
+    App.cardImage(p).then(function (url) {
+      if (!url) { App.toast('カード画像を作れませんでした'); return; }
+      const fname = (p.name.replace(/[\s\\/:*?"<>|]+/g, '') || 'player') + '_card.png';
+      const file = dataToFile(url, fname);
+      let canShare = false;
+      try { canShare = !!(file && navigator.canShare && navigator.canShare({ files: [file] })); } catch (e) { canShare = false; }
+      lastCard = { file: file, name: p.name };
+      App.modal('<div class="cardimg-wrap"><img class="cardimg" src="' + url + '" alt="' + esc(p.name) + 'の選手カード"></div>' +
+        '<p class="small muted" style="margin:10px 0">保存ボタンが効かないときは、画像を長押し（パソコンは右クリック）して保存してください。</p>' +
+        '<div class="row"><a class="btn primary" href="' + url + '" download="' + esc(fname) + '">画像を保存</a>' + (canShare ? '<button class="btn" data-act="cardShare">共有する</button>' : '') +
+        (w.players[pid] ? '<button class="btn" data-act="player" data-id="' + pid + '">選手データへ</button>' : '') + '<button class="btn" data-act="closeModal">閉じる</button></div>', { title: '選手カード' });
+      if (G.FX) G.FX.play('coin');
+    });
+  };
+  App.actions.cardShare = function () {
+    if (!lastCard || !lastCard.file) return;
+    try { navigator.share({ files: [lastCard.file], title: lastCard.name }).catch(function () { /* キャンセル */ }); }
+    catch (e) { App.toast('この環境では共有できませんでした'); }
+  };
+
   // ホバー／タップで十字線とツールチップ
   function trendHover(e) {
     const svg = e.target.closest && e.target.closest('.trend-svg');
@@ -193,7 +393,7 @@
     cross.setAttribute('x1', x); cross.setAttribute('x2', x); cross.setAttribute('visibility', 'visible');
     const tip = svg.parentNode.querySelector('.tg-tip');
     const rows = w.teams.map(function (t) { return { t: t, v: (tr[i] && tr[i].v[t.id]) || 0 }; }).sort(function (a, b) { return b.v - a.v; });
-    tip.innerHTML = '<div class="small muted">' + i + '試合時点</div>' + rows.map(function (r) { return '<div class="tg-row' + (r.t.isUser ? ' me' : '') + '"><span class="tm-dot" style="background:' + esc(r.t.color) + '"></span>' + esc(r.t.short) + '<b class="num">' + (r.v > 0 ? '+' + r.v : r.v) + '</b></div>'; }).join('');
+    tip.innerHTML = '<div class="small muted">' + i + '試合時点</div>' + rows.map(function (r) { return '<div class="tg-row' + (r.t.isUser ? ' me' : '') + '">' + App.teamMark(r.t) + esc(r.t.short) + '<b class="num">' + (r.v > 0 ? '+' + r.v : r.v) + '</b></div>'; }).join('');
     tip.hidden = false;
     const px = x / 600 * rect.width;
     tip.style.left = (px > rect.width * 0.6 ? px - tip.offsetWidth - 12 : px + 12) + 'px';

@@ -817,6 +817,7 @@
     return '<div class="stack" style="max-width:760px;margin:0 auto">' +
       '<section class="hero"><div class="eyebrow">DRAFT RESULT</div><h1>' + esc(r.draft || '') + '</h1><p>' + esc(p.name) + 'の高校3年間が終わった。' + (r.records.length ? '　' + esc(r.records.join(' / ')) : '') + '</p>' +
       '<div class="row">' + (inVault ? '<button class="btn primary" data-act="vaultAdd" data-id="' + p.id + '">' + esc(App.userTeam().short) + 'に登録する</button>' : '<span class="tag succ">' + esc(team ? team.name : '') + 'に登録済み</span>') +
+      '<button class="btn" data-act="photoEdit" data-id="' + p.id + '">' + (App.photo && App.photo.has(p.id) ? '写真を変える' : '写真でアイコンを作る') + '</button><button class="btn" data-act="cardImage" data-id="' + p.id + '">カード画像</button>' +
       '<button class="btn" data-act="newSuccess">もう一度サクセス</button><button class="btn" data-act="player" data-id="' + p.id + '">詳細</button></div></section>' +
       (App.tcard ? '<div>' + App.tcard(p, { big: true }) + '</div>' : '') +
       '<section class="panel stack">' + App.sheetHead(p) + App.basicsHtml(p) + '<div><h3 style="margin-bottom:6px">特殊能力</h3>' + App.abilityChips(p) + '<div id="abdesc" class="small" style="margin-top:6px;min-height:1.4em"></div></div></section>' +
@@ -851,6 +852,7 @@
     else A.tourney();
   }
 
+  App.succBusy = function () { return SS.phase !== 'idle' || !!SS.auto; };
   App.views.success = function () {
     const r = run();
     if (!r) return setupHtml();

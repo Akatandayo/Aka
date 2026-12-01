@@ -49,7 +49,7 @@
     const sd = L.standings(w);
     const idx = sd.findIndex(function (x) { return x.t.id === t.id; });
     const r = w.season.rec[t.id];
-    el.innerHTML = '<span class="tm-dot" style="background:' + esc(t.color) + '"></span><span class="tsn">' + esc(t.short) + '</span> <b>' + r.W + '-' + r.L + (r.T ? '-' + r.T : '') + '</b> <span>' + (idx + 1) + '位</span>' +
+    el.innerHTML = App.teamMark(t) + '<span class="tsn">' + esc(t.short) + '</span> <b>' + r.W + '-' + r.L + (r.T ? '-' + r.T : '') + '</b> <span>' + (idx + 1) + '位</span>' +
       '<button class="icon-btn sound-btn' + (G.FX && !G.FX.isMuted() ? ' on' : '') + '" data-act="toggleSoundTop" aria-label="効果音の切り替え">' + (G.FX && G.FX.isMuted() ? '音OFF' : '音ON') + '</button>' +
       '<button class="icon-btn" data-act="settings" aria-label="設定">設定</button>';
   }
@@ -161,11 +161,11 @@
     return html;
   };
   App.uniColor = function (p) { const cols = ['#ffb52e', '#7bd389', '#5aa9e6', '#f49cbb', '#f6c90e', '#e4572e', '#c7b4ff', '#4ecdc4']; return cols[(p.color || 0) % cols.length]; };
-  App.sheetHead = function (p, extra) {
+  App.sheetHead = function (p, extra, opt2) {
     const ov = DS.overall(p);
     const sub = [App.posName(p), DS.handStr(p)];
     if (p.type === 'B' && p.sub && p.sub.length) sub.push('サブ:' + p.sub.map(function (s) { return DS.POS[s].s; }).join(''));
-    return '<div class="sheet-head"><div class="uni ava-box" style="position:relative;overflow:visible"><div style="width:100%;height:100%;border-radius:10px;overflow:hidden">' + (App.avatar ? App.avatar(p) : '') + '</div>' + (p.num ? '<span class="num-badge">' + p.num + '</span>' : '') + '</div>' +
+    return '<div class="sheet-head"><div class="uni ava-box" style="position:relative;overflow:visible"><div style="width:100%;height:100%;border-radius:10px;overflow:hidden">' + (App.avatar ? App.avatar(p) : '') + '</div>' + (p.num ? '<span class="num-badge">' + p.num + '</span>' : '') + (opt2 && opt2.noCam ? '' : '<button class="ph-cam" data-act="photoEdit" data-id="' + p.id + '" aria-label="写真を設定" title="写真を設定">' + (App.CAM_ICON || '写') + '</button>') + '</div>' +
       '<div style="min-width:0"><div class="sheet-name">' + esc(p.name) + '</div><div class="sheet-sub">' + sub.join('・') + (extra || '') + '</div>' +
       '<div class="sheet-sub">成長:' + esc(p.growth) + '　素質:' + esc(p.talent) + (p.draft ? '　' + esc(p.draft) : '') + '</div></div>' +
       '<div class="ovr"><div class="small muted">総合</div>' + App.rk(ov) + '<div class="n">' + ov + '</div></div></div>';
@@ -215,6 +215,8 @@
     if (st.inj[pid] > 0) tags += '　<span class="tag inj">故障 残り' + st.inj[pid] + '日</span>';
     let acts = '';
     if (inVault) acts += '<button class="btn primary" data-act="vaultAdd" data-id="' + pid + '">チームに登録</button>';
+    acts += '<button class="btn" data-act="photoEdit" data-id="' + pid + '">' + (App.photo && App.photo.has(pid) ? '写真を変える' : '写真を設定') + '</button>';
+    acts += '<button class="btn" data-act="cardImage" data-id="' + pid + '">カード画像</button>';
     if (team && team.isUser) acts += '<button class="btn" data-act="teamRemove" data-id="' + pid + '">' + (p.origin === 'success' || p.origin === 'import' ? '名鑑へ移す' : '自由契約にする') + '</button>';
     if (inVault || (team && team.isUser)) acts += '<button class="btn" data-act="exportPlayer" data-id="' + pid + '">選手コード</button>';
     if (inVault) acts += '<button class="btn danger" data-act="vaultDelete" data-id="' + pid + '">削除</button>';
@@ -271,6 +273,7 @@
     App.confirm(esc(p.name) + 'を名鑑から削除します。元に戻せません。', '削除する', function () {
       App.world.vault = App.world.vault.filter(function (x) { return x !== pid; });
       delete App.world.players[pid];
+      if (App.photo) App.photo.remove(pid);
       App.save(); App.toast('削除しました'); App.render();
     });
   };
@@ -278,6 +281,7 @@
     const p = App.world.players[el.dataset.id];
     const copy = JSON.parse(JSON.stringify(p, function (k, v) { return k.charAt(0) === '_' ? undefined : v; }));
     copy.career = []; copy.titles = [];
+    if (App.photo && App.photo.has(p.id)) copy.photo = App.photo.data(p.id);
     const code = 'DSP1:' + DS.toCode(copy);
     const ta = $('#copy-area'); if (ta) { ta.hidden = false; ta.value = code; }
     App.copyText(code);
@@ -328,7 +332,10 @@
       const w = DS.fromCode(raw);
       if (!w || !w.teams || !w.players || !w.season) throw new Error('bad');
       if (App.pbStop) App.pbStop();
-      App.world = w; App.save(); App.closeModal(); App.go('home'); App.toast('セーブデータを読み込みました');
+      const pack = w.photoPack; delete w.photoPack;
+      App.world = w; App.save(); App.closeModal();
+      const done = function (n) { if (App.photo) App.photo.gc(w); App.go('home'); App.toast('セーブデータを読み込みました' + (n ? '（写真 ' + n + '枚）' : '')); };
+      if (pack && App.photo) App.photo.unpack(pack).then(done); else done(0);
     } catch (e) { App.toast('コードを読み込めませんでした。全体をコピーできているか確認してください'); }
   };
 
@@ -342,8 +349,11 @@
       '<div><h3>次のシーズンの設定</h3><p class="small muted" style="margin:4px 0 8px">今のシーズンには影響しません。ライバルの強さ：' + L.LEVEL_NAMES[w.settings.level] + '</p>' +
       '<div class="fld">試合数<div class="opts">' + [30, 60, 90, 143].map(function (n) { return opt('games', n, n + '試合'); }).join('') + '</div></div>' +
       '<div class="fld" style="margin-top:8px">DH制<div class="opts">' + opt('dh', true, 'あり') + opt('dh', false, 'なし') + '</div></div></div>' +
+      '<div class="sep"></div><div><h3>球団ロゴ</h3><p class="small muted" style="margin:4px 0 8px">好きな画像を球団のロゴにできます。スコアボードや順位表、VSカードに表示されます。</p><div class="logo-list">' +
+      w.teams.map(function (t) { return '<button class="logo-item" data-act="teamLogo" data-id="' + t.id + '">' + (App.photo && App.photo.has('team:' + t.id) ? '<img src="' + App.photo.url('team:' + t.id) + '" alt="">' : '<span class="logo-ph" style="background:' + esc(t.color) + '">' + esc(t.short.charAt(0)) + '</span>') + '<span>' + esc(t.short) + (t.isUser ? ' <span class="tag succ">自軍</span>' : '') + '</span></button>'; }).join('') + '</div></div>' +
       '<div class="sep"></div><div><h3>セーブデータ</h3><p class="small muted" style="margin:4px 0 8px">データはこのブラウザに自動保存されます。別の端末に移すときや、念のための控えにはセーブコードを使ってください。</p>' +
-      '<div class="row"><button class="btn" data-act="exportSave">セーブコードをコピー</button></div>' +
+      '<div class="row"><button class="btn" data-act="exportSave">セーブコードをコピー</button>' + (App.photo && Object.keys(App.photo.pack()).length ? '<button class="btn" data-act="exportSave" data-photo="1">写真・ロゴ込みでコピー</button>' : '') + '</div>' +
+      (App.photo && Object.keys(App.photo.pack()).length ? '<p class="small muted" style="margin:6px 0 0">写真込みのコードは長くなります（写真1枚あたり約3〜4万文字）。</p>' : '') +
       '<textarea id="copy-area" hidden readonly style="margin-top:8px"></textarea>' +
       '<label class="fld" style="margin-top:10px">セーブコードを読み込む<textarea id="st-code"></textarea></label><div class="row" style="margin-top:6px"><button class="btn" data-act="importSave" data-src="st-code">読み込む</button></div></div>' +
       '<div class="sep"></div><div><h3>最初からやり直す</h3><p class="small muted" style="margin:4px 0 8px">チーム・選手・成績をすべて消します。</p><button class="btn danger" data-act="resetAll">データを消して最初から</button></div>' +
@@ -354,11 +364,12 @@
     if (k === 'games') v = Number(v); if (k === 'dh') v = v === 'true';
     App.world.settings[k] = v; App.save(); App.showSettings();
   };
-  A.exportSave = function () {
+  A.exportSave = function (el) {
     const pb = App.pb;
     let neg = null;
     if (pb && pb.applied && pb.applied.length) { neg = pb.applied.map(function (x) { return [x[0], x[1], -x[2]]; }); L.applyDeltas(App.world, neg); }
-    const code = 'DSS1:' + DS.toCode(App.world);
+    const withPhoto = el && el.dataset.photo && App.photo;
+    const code = 'DSS1:' + DS.toCode(withPhoto ? Object.assign({}, App.world, { photoPack: App.photo.pack() }) : App.world);
     if (neg) L.applyDeltas(App.world, pb.applied);
     const ta = $('#copy-area'); if (ta) { ta.hidden = false; ta.value = code; }
     App.copyText(code);
@@ -366,7 +377,7 @@
   A.resetAll = function () {
     App.confirm('本当にすべてのデータを消しますか？', '消して最初から', function () {
       if (App.pbStop) App.pbStop();
-      DS.clearLocal(); App.world = null; App.pb = null; App.render();
+      DS.clearLocal(); if (App.photo) App.photo.clear(); App.world = null; App.pb = null; App.render();
     });
   };
 
@@ -398,7 +409,7 @@
     const hr = L.leaders(w, 'HR', 30).filter(function (x) { return x.t.id === t.id; })[0];
     const win = L.leaders(w, 'W', 30).filter(function (x) { return x.t.id === t.id; })[0];
     return '<div class="stack">' +
-      '<section class="hero"><div class="eyebrow">' + st.year + ' SEASON</div><h1>' + esc(t.name) + '</h1><p>' + phase + '</p>' +
+      '<section class="hero' + (App.photo && App.photo.has('team:' + t.id) ? ' has-logo' : '') + '">' + (App.photo && App.photo.has('team:' + t.id) ? '<img class="hero-logo" src="' + App.photo.url('team:' + t.id) + '" alt="">' : '') + '<div class="eyebrow">' + st.year + ' SEASON</div><h1>' + esc(t.name) + '</h1><p>' + phase + '</p>' +
       '<div class="row"><button class="btn primary" data-act="go" data-v="success">' + (w.success ? 'サクセスの続きへ' : 'サクセスで選手を育成') + '</button><button class="btn" data-act="go" data-v="pennant">ペナントを観る</button><button class="btn" data-act="go" data-v="team">オーダーを組む</button></div></section>' +
       '<div class="kpis">' +
       '<div class="kpi"><div class="k">順位</div><div class="v">' + (idx + 1) + '位</div></div>' +
@@ -439,7 +450,7 @@
     const sd = L.standings(w);
     return '<section class="panel"><div class="panel-h"><h3>順位表</h3></div><div class="tbl-wrap"><table class="tbl"><tr><th class="l">順</th><th class="l">球団</th><th>勝</th><th>敗</th><th>分</th><th>勝率</th><th>差</th><th>得点</th><th>失点</th><th class="l">直近</th></tr>' +
       sd.map(function (x, i) {
-        return '<tr class="' + (x.t.isUser ? 'me' : '') + '"><td class="l">' + (i + 1) + '</td><td class="l"><span class="tm-dot" style="background:' + esc(x.t.color) + '"></span>' + esc(x.t.name) + '</td><td>' + x.W + '</td><td>' + x.L + '</td><td>' + x.T + '</td><td>' + x.pct.toFixed(3).replace(/^0/, '') + '</td><td>' + (i === 0 ? '-' : x.gb.toFixed(1)) + '</td><td>' + x.RS + '</td><td>' + x.RA + '</td><td class="l"><span class="form">' + x.hist.map(function (h) { return '<i class="' + h + '"></i>'; }).join('') + '</span></td></tr>';
+        return '<tr class="' + (x.t.isUser ? 'me' : '') + '"><td class="l">' + (i + 1) + '</td><td class="l">' + App.teamMark(x.t) + esc(x.t.name) + '</td><td>' + x.W + '</td><td>' + x.L + '</td><td>' + x.T + '</td><td>' + x.pct.toFixed(3).replace(/^0/, '') + '</td><td>' + (i === 0 ? '-' : x.gb.toFixed(1)) + '</td><td>' + x.RS + '</td><td>' + x.RA + '</td><td class="l"><span class="form">' + x.hist.map(function (h) { return '<i class="' + h + '"></i>'; }).join('') + '</span></td></tr>';
       }).join('') + '</table></div></section>';
   }
   App.standingsPanel = standingsPanel;
@@ -461,7 +472,7 @@
   /* ---------- 名鑑 ---------- */
   App.views.vault = function () {
     const w = App.world, sv = App.sub.vault;
-    const tabs = '<div class="tabs">' + [['list', '育成選手'], ['dex', '特殊能力図鑑'], ['hist', '歴代記録'], ['import', '選手コード読込']].map(function (t) { return '<button class="' + (sv.tab === t[0] ? 'on' : '') + '" data-act="vtab" data-v="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
+    const tabs = '<div class="tabs">' + [['list', '育成選手'], ['dex', '特殊能力図鑑'], ['rec', '記録室'], ['hist', '歴代優勝'], ['import', '選手コード読込']].map(function (t) { return '<button class="' + (sv.tab === t[0] ? 'on' : '') + '" data-act="vtab" data-v="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
     let body = '';
     if (sv.tab === 'list') {
       let list = Object.keys(w.players).map(function (id) { return w.players[id]; }).filter(function (p) { return p.origin === 'success' || p.origin === 'import'; });
@@ -472,6 +483,8 @@
         (list.length ? (sv.view === 'list' ? '<div class="pcards">' + list.map(App.pcard).join('') + '</div>' : '<div class="tcards">' + list.map(function (p) { return App.tcard(p); }).join('') + '</div>') : '<div class="empty">育成した選手はまだいません。<br><button class="btn primary" style="margin-top:10px" data-act="go" data-v="success">サクセスへ</button></div>');
     } else if (sv.tab === 'dex') {
       body = dexHtml();
+    } else if (sv.tab === 'rec') {
+      body = App.recordsHtml ? App.recordsHtml() : '';
     } else if (sv.tab === 'hist') {
       body = w.history.length ? w.history.slice().reverse().map(function (h) {
         const champ = h.champ ? L.teamById(w, h.champ) : null, reg = L.teamById(w, h.regular);
@@ -479,7 +492,7 @@
           '<div class="mini">' + h.standings.map(function (s, i) { return '<span>' + (i + 1) + '.' + esc(s.name) + ' ' + s.W + '-' + s.L + '</span>'; }).join('') + '</div><div class="sep"></div><div class="mini">' + h.awards.map(function (a) { return '<span>' + esc(a.title) + '：<b>' + esc(a.name) + '</b>（' + esc(a.team) + '）' + esc(a.val) + '</span>'; }).join('') + '</div></section>';
       }).join('') : '<div class="empty">シーズンを終えると、ここに優勝チームとタイトルが記録されます</div>';
     } else {
-      body = '<section class="panel stack"><p class="small muted" style="margin:0">「選手コード」は選手詳細から出力できます。友だちの選手コードを貼り付けると名鑑に追加されます。</p><textarea id="imp-code" aria-label="選手コード"></textarea><div class="row"><button class="btn primary" data-act="importPlayer">名鑑に追加</button></div></section>';
+      body = '<section class="panel stack"><p class="small muted" style="margin:0">「選手コード」は選手詳細から出力できます。友だちの選手コードを貼り付けると名鑑に追加されます。写真を設定した選手は写真もいっしょに移せます。</p><textarea id="imp-code" aria-label="選手コード"></textarea><div class="row"><button class="btn primary" data-act="importPlayer">名鑑に追加</button></div></section>';
     }
     return '<div class="stack"><div class="panel-h" style="margin:0"><h2>選手名鑑</h2></div>' + tabs + body + '</div>';
   };
@@ -547,6 +560,8 @@
       p.sp = p.sp.filter(function (id) { return !!ABIL[id]; });
       p.id = DS.uid(p.type === 'B' ? 'b' : 'q');
       p.origin = 'import'; p.num = 0; p.career = []; p.titles = []; p.killerTeam = null;
+      const photo = p.photo; delete p.photo;
+      if (photo && App.photo) App.photo.set(p.id, String(photo)).then(function () { App.render(); });
       App.world.players[p.id] = p; App.world.vault.push(p.id);
       App.save(); App.toast(p.name + 'を名鑑に追加しました'); App.sub.vault.tab = 'list'; App.render();
     } catch (e) { App.toast('選手コードを読み込めませんでした（DSP1: から始まるコードを貼り付けてください）'); }
