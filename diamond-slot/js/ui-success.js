@@ -226,6 +226,10 @@
     if (r.injured > 0) return { t: 'ケガの療養中…　レバーで1ターン休む', cls: '' };
     return { t: 'BET：' + (m ? m.n + '練習' : '練習を選ぶ') + '　▶ レバーを叩け！', cls: '' };
   }
+  function dataHtml(r) {
+    const d = r.data || { g: 0, big: 0, gold: 0, hamari: 0 };
+    return '<div class="cab-data" id="cab-data"><div><span class="k">ゲーム数</span><span class="v">' + d.g + '</span></div><div><span class="k">覚醒</span><span class="v">' + d.big + '</span></div><div><span class="k">★★★</span><span class="v">' + d.gold + '</span></div><div><span class="k">ハマリ</span><span class="v' + (d.hamari >= 15 ? ' hot' : '') + '">' + d.hamari + 'G</span></div></div>';
+  }
   function cabHtml(r) {
     const led = ledText(r);
     const lamps = new Array(14).fill('<i></i>').join('');
@@ -233,7 +237,7 @@
     const canLever = kind === 'practice' && SS.phase === 'idle' && !SS.auto;
     return '<div class="cab' + (r.rush > 0 ? ' rush' : '') + '" id="cab">' +
       '<div class="cab-top"><div class="cab-logo">DIAMOND SLOT</div><div class="cab-lamps">' + lamps + '</div>' +
-      '<div class="cab-led ' + led.cls + '" id="cab-led"><span>' + esc(led.t) + '</span></div></div>' +
+      '<div class="cab-led ' + led.cls + '" id="cab-led"><span>' + esc(led.t) + '</span></div>' + dataHtml(r) + '</div>' +
       '<div class="cab-window"><div class="vreels" id="vreels"><div class="vreel"></div><div class="vreel"></div><div class="vreel last"></div></div><div class="vpay"></div>' +
       '<div class="peka' + (SS.pekaLit ? ' on' : '') + '" id="peka"><span>覚醒</span></div></div>' +
       '<div class="cab-panel"><button class="lever' + (canLever ? ' ready' : '') + '" id="lever" data-act="lever" aria-label="レバー"' + (canLever ? '' : ' disabled') + '><span class="stick"></span><span class="ball"></span><span class="base"></span></button>' +
@@ -251,7 +255,14 @@
       return '<div class="practice">' + SC.MENU[r.p.type].map(function (m) {
         const ic = m.sym ? ({ tec: 's-tec', str: 's-str', agi: 's-agi', def: 's-def', brk: 's-brk', spi: 's-spi' })[m.sym] : 's-rest';
         const ch = m.sym ? SC.SYM[m.sym].ch : '休';
-        return '<button class="pbtn' + (SS.bet === m.id ? ' sel' : '') + '" data-act="bet" data-id="' + m.id + '"' + dis + '><span class="pi ' + ic + '">' + ch + '</span><span class="pn">' + m.n + '</span><span class="pd">' + m.d + '</span></button>';
+        let lvh = '';
+        if (m.sym) {
+          const lv = SC.plevel(r, m.id);
+          lvh = '<span class="plv">Lv' + lv + '</span><span class="plv-bar" title="練習レベル">';
+          for (let i = 1; i <= 5; i++) lvh += '<i class="' + (i <= lv ? 'on' : '') + '"></i>';
+          lvh += '</span>';
+        }
+        return '<button class="pbtn' + (SS.bet === m.id ? ' sel' : '') + '" data-act="bet" data-id="' + m.id + '"' + dis + '><span class="pi ' + ic + '">' + ch + '</span><span class="pn">' + m.n + '</span><span class="pd">' + m.d + '</span>' + lvh + '</button>';
       }).join('') + '</div>';
     }
     if (kind === 'draft') return '<button class="btn primary" style="width:100%;min-height:52px;font-size:16px" data-act="draft"' + (SS.phase !== 'idle' ? ' disabled' : '') + '>ドラフト会議へ</button>';
@@ -577,6 +588,18 @@
       const quick = SS.auto || SS.speed !== 'normal';
       if (SS.speed !== 'instant' || !SS.auto) await abilityCards(fresh, quick);
       if (rushIn && SS.speed !== 'instant') { FX.play('rush'); await FX.cutin('覚醒ラッシュ突入!!', { theme: 'rainbow', dur: quick ? 900 : 1500, sub: '★と７が出やすく、ドクロが出ない！', sound: false }); }
+      if (res.uwa && SS.speed !== 'instant') { FX.play('rush'); FX.flash('#ffe27a', 350); const c = FX.centerOf($('#cab')); FX.coins(c.x, c.y, 18); await FX.bigText('上乗せ +' + res.uwa + 'G!!', { theme: 'rainbow', dur: quick ? 900 : 1500, sub: '覚醒ラッシュ 残り' + r.rush + 'G' }); }
+      if (res.lvUp && SS.speed !== 'instant') {
+        const b = document.querySelector('.pbtn[data-id="' + res.menu.id + '"]');
+        const c = FX.centerOf(b); FX.play('bet'); FX.sparkle(c.x, c.y, 18, ['#9ff0bf', '#fff']);
+        FX.floatText(c.x, c.y - 10, res.menu.n + '練習 Lv' + res.lvUp + '!', '#9ff0bf');
+      }
+      if (res.rushEnd && SS.speed !== 'instant') {
+        const g = res.rushEnd.gains || {};
+        const list = Object.keys(g).filter(function (k) { return g[k] > 0; }).map(function (k) { return '<span class="tag succ">' + (STAT_NAME[k] || k) + ' +' + g[k] + '</span>'; }).join(' ');
+        FX.play('fanfare');
+        await FX.overlay('<div class="hc-k">覚醒ラッシュ 終了</div><div class="hc-name">' + res.rushEnd.g + 'ゲーム継続</div><div class="hc-line">ラッシュ中の獲得</div><div class="chips" style="justify-content:center">' + (list || '<span class="muted small">なし</span>') + '</div>', { dur: quick ? 1800 : 4200 });
+      }
       if (App.view !== 'success') return;
       if (r.pending && !SS.auto) showEvent(r);
       else if (SS.auto) setTimeout(autoStep, DELAY[SS.speed]);
@@ -635,7 +658,9 @@
     const who = e.who || '';
     const face = '<div><div class="ev-face" style="background:' + (FACE_COLOR[who] || '#3e7cb1') + '">' + esc(who.charAt(0) || '？') + '</div><div class="ev-who">' + esc(who) + '</div></div>';
     const btns = e.choices ? e.choices.map(function (c, i) { return '<button class="btn' + (i === 0 ? ' primary' : '') + '" data-act="evChoice" data-i="' + i + '">' + esc(c.t) + '</button>'; }).join('') : '<button class="btn primary" data-act="evChoice" data-i="0">OK</button>';
-    App.modal('<div class="ev-card">' + face + '<div class="ev-bubble">' + esc(e.text) + '</div></div><div class="row">' + btns + '</div>', { title: esc(e.title), noClose: true });
+    let text = e.text;
+    if (e.id === 'rival' && r.rival) text = r.rival.school + 'のエース・' + r.rival.name + 'が「お前には負けない。勝負しろ！」と挑発してきた！';
+    App.modal('<div class="ev-card">' + face + '<div class="ev-bubble">' + esc(text) + '</div></div><div class="row">' + btns + '</div>', { title: esc(e.title), noClose: true });
   }
   A.evChoice = function (el) {
     const r = run(); if (!r) return;
@@ -656,9 +681,6 @@
   /* =========================================================
      大会
      ========================================================= */
-  const SCHOOLS = ['桜ヶ丘', '明星', '白鷺', '青嵐', '黒潮', '北辰', '南陵', '東雲', '西海', '朱雀', '玄武', '白虎', '青龍', '鳳凰', '翔洋', '大和', '武蔵', '美浜', '霧島', '金剛', '星城', '常盤', '若葉', '紅陵', '蒼天', '雷門', '鷲尾', '新緑'];
-  const SUFFIX = ['高校', '学園', '実業', '工業', '商業', '学院', '大付属'];
-  function school() { return DS.pick(SCHOOLS) + DS.pick(SUFFIX); }
   A.tourney = function () {
     const r = run(); if (!r || SS.phase !== 'idle') return;
     SS.phase = 'resolving';
@@ -687,7 +709,8 @@
           lastStage = x.stage;
         }
         const last = i === res.rounds.length - 1;
-        const opp = (x.round === '決勝' ? '強豪 ' : '') + school();
+        const rival = r.rival && x.round === '決勝';
+        const opp = rival ? r.rival.school + '（宿命のライバル）' : SC.school();
         const row = document.createElement('div');
         row.className = 'vsrow';
         row.innerHTML = '<span class="small muted">' + esc(x.round) + '</span><span class="opp">vs ' + esc(opp) + '</span><span class="sc">- -</span><span></span><span class="pf">' + esc(x.perf) + '</span>';
@@ -744,13 +767,14 @@
     App.world.players[p.id] = p;
     if (App.world.vault.indexOf(p.id) < 0) App.world.vault.push(p.id);
     App.world.successCount = (App.world.successCount || 0) + 1;
+    if (App.dexRecord) App.dexRecord(p);
     r.log.push({ t: 'ドラフト会議：' + d.rank, c: 'gold' });
     App.save();
     const m = d.rank.match(/(\d+)位/);
     const ikusei = /育成/.test(d.rank);
     const round = ikusei ? '育成選手 選択' : '第' + (m ? m[1] : '1') + '巡 選択希望選手';
     const comp = d.rank.match(/(\d+)球団競合/);
-    App.modal('<div class="draft-stage" id="dstage"><div class="spot"></div><div class="dr-line" id="dr-line">' + App.world.year + '年 プロ野球ドラフト会議</div><div class="dr-name" id="dr-name"></div><div class="dr-sub" id="dr-sub"></div><div class="dr-rank" id="dr-rank"></div></div><div class="row" style="margin-top:12px;justify-content:center"><button class="btn primary" data-act="closeModal" id="dr-ok" hidden>結果を見る</button></div>', { title: 'ドラフト会議', noClose: true, onClose: function () { App.render(); } });
+    App.modal('<div class="draft-stage" id="dstage"><div class="spot"></div><div class="dr-line" id="dr-line">' + App.world.year + '年 プロ野球ドラフト会議</div><div class="dr-name" id="dr-name"></div><div class="dr-sub" id="dr-sub"></div><div class="dr-rank" id="dr-rank"></div></div><div id="dr-card" style="margin-top:14px"></div><div class="row" style="margin-top:12px;justify-content:center"><button class="btn primary" data-act="closeModal" id="dr-ok" hidden>結果を見る</button></div>', { title: 'ドラフト会議', noClose: true, onClose: function () { App.render(); } });
     const fast = SS.speed !== 'normal';
     (async function () {
       const line = $('#dr-line');
@@ -780,6 +804,8 @@
         else if (ikusei) FX.play('coin');
         else FX.play('win');
       }
+      const holder = $('#dr-card');
+      if (holder && App.tcard) { holder.innerHTML = App.tcard(p, { button: false, big: true }).replace('class="tcard', 'class="tcard flip'); FX.play('gold'); const c = FX.centerOf(holder); FX.sparkle(c.x, c.y, 40); }
       const ok = $('#dr-ok'); if (ok) ok.hidden = false;
     })();
   };
@@ -792,6 +818,7 @@
       '<section class="hero"><div class="eyebrow">DRAFT RESULT</div><h1>' + esc(r.draft || '') + '</h1><p>' + esc(p.name) + 'の高校3年間が終わった。' + (r.records.length ? '　' + esc(r.records.join(' / ')) : '') + '</p>' +
       '<div class="row">' + (inVault ? '<button class="btn primary" data-act="vaultAdd" data-id="' + p.id + '">' + esc(App.userTeam().short) + 'に登録する</button>' : '<span class="tag succ">' + esc(team ? team.name : '') + 'に登録済み</span>') +
       '<button class="btn" data-act="newSuccess">もう一度サクセス</button><button class="btn" data-act="player" data-id="' + p.id + '">詳細</button></div></section>' +
+      (App.tcard ? '<div>' + App.tcard(p, { big: true }) + '</div>' : '') +
       '<section class="panel stack">' + App.sheetHead(p) + App.basicsHtml(p) + '<div><h3 style="margin-bottom:6px">特殊能力</h3>' + App.abilityChips(p) + '<div id="abdesc" class="small" style="margin-top:6px;min-height:1.4em"></div></div></section>' +
       '</div>';
   }

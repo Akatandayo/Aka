@@ -203,7 +203,7 @@
     L.endDay(w);
     App.save();
     if (App.view === 'pennant') renderView();
-    let wait = PS.speed === 'turbo' ? 700 : 2400;
+    let wait = PS.speed === 'turbo' ? 700 : Math.max(2400, (pb.endFx || 0) + (pb.userSide != null && pb.results[pb.fi].winner === pb.userSide ? 3600 : 400));
     const ut = App.userTeam();
     if (App.view === 'pennant' && phaseBefore === 'regular' && w.season.phase === 'series') {
       const s = w.season.series;
@@ -347,11 +347,8 @@
     const ut = App.userTeam();
     const mine = g.find(function (x) { return x[0] === ut.id || x[1] === ut.id; }) || g[0];
     if (!mine) return '<section class="panel"><div class="empty">今日の試合はありません</div></section>';
-    const hm = team(mine[0]), aw = team(mine[1]);
-    const ra = st.rec[aw.id], rh = st.rec[hm.id];
-    return '<section class="panel"><div class="eyebrow">' + (st.phase === 'series' ? '優勝決定シリーズ 第' + (st.series.games.length + 1) + '戦' : '次の試合　' + L.dateOf(w, st.day)) + '</div>' +
-      '<div class="row" style="margin-top:8px;font-size:18px;font-weight:900"><span><span class="tm-dot" style="background:' + esc(aw.color) + '"></span>' + esc(aw.name) + '</span><span class="muted small">' + ra.W + '-' + ra.L + '</span><span class="led">VS</span><span><span class="tm-dot" style="background:' + esc(hm.color) + '"></span>' + esc(hm.name) + '</span><span class="muted small">' + rh.W + '-' + rh.L + '</span></div>' +
-      '<p class="small muted" style="margin:8px 0 0">先攻 ' + esc(aw.short) + ' / 後攻 ' + esc(hm.short) + '（本拠地）。他球場の試合も同時に進み、終わると順位表に反映されます。</p></section>';
+    return '<section class="panel"><div class="eyebrow" style="margin-bottom:8px">' + (st.phase === 'series' ? '優勝決定シリーズ 第' + (st.series.games.length + 1) + '戦' : '次の試合　' + L.dateOf(w, st.day)) + '</div>' +
+      App.vsCard(mine[1], mine[0], { note: '先攻 ' + esc(team(mine[1]).short) + ' / 後攻 ' + esc(team(mine[0]).short) + '（本拠地）。他球場の試合も同時に進み、終わると順位表に反映されます。' }) + '</section>';
   }
   function finalBoxBtn(pb) {
     return pb && pb.finished ? '<button class="btn small" data-act="penBox">スコア詳細</button>' : '';
@@ -405,9 +402,11 @@
     return h + '</table></div>';
   }
   function sideHtml() {
-    const tabs = [['stand', '順位'], ['lead', '個人成績'], ['mine', '自軍成績'], ['other', '他球場']];
+    const tabs = [['stand', '順位'], ['trend', '推移'], ['lead', '個人成績'], ['mine', '自軍成績'], ['news', 'ニュース'], ['other', '他球場']];
     let body;
-    if (PS.tab === 'lead') body = leadersHtml();
+    if (PS.tab === 'trend') body = App.trendChart() + '<div class="row" style="margin-top:8px"><button class="btn small" data-act="penTrendTbl">' + (PS.trendTbl ? '表を閉じる' : '表で見る') + '</button></div>' + (PS.trendTbl ? App.trendTable() : '');
+    else if (PS.tab === 'news') body = App.newsHtml(30);
+    else if (PS.tab === 'lead') body = leadersHtml();
     else if (PS.tab === 'mine') body = myStatsHtml();
     else if (PS.tab === 'other') body = otherGamesHtml();
     else body = standTable();
@@ -475,6 +474,15 @@
     const opp = us != null && ev.side != null && ev.side !== us;
     const w = W();
     let extra = 1;
+    if (ev.t === 'inn' && L2 === 2 && ev.inn >= 7) {
+      const fieldSide = 1 - ev.side;
+      const hitsAgainst = pb.hits[ev.side];
+      if (hitsAgainst === 0 && !(pb.nh && pb.nh[ev.inn + '-' + ev.side])) {
+        pb.nh = pb.nh || {}; pb.nh[ev.inn + '-' + ev.side] = 1;
+        FX.cutin('ノーヒットノーラン継続中…', { theme: 'dark', dur: 1300, sub: team(fieldSide === 0 ? res.away : res.home).name + ' ' + ev.inn + '回まで無安打', sound: 'heart' });
+        extra = 2;
+      }
+    }
     if (ev.t === 'start' && L2 === 2) { FX.cutin('PLAY BALL!', { theme: 'blue', dur: 1000, sub: team(res.away).name + ' vs ' + team(res.home).name }); extra = 1.6; }
     if (ev.t === 'pa') {
       if (ev.bk && ['K', 'BB', 'HBP'].indexOf(ev.bk) < 0 && L2 > 0) FX.play('bat');
@@ -488,7 +496,8 @@
             FX.play(opp ? 'groan' : 'bigcheer');
             FX.flash(opp ? '#300' : '#fff', 420); FX.shake(opp ? 1 : 2);
             if (!opp) FX.fireworks(L2 === 2 ? 5 : 2, mine ? [pb.colors[ev.side], '#fff', '#ffe27a'] : null);
-            FX.bigText('HOME RUN!!', { theme: opp ? 'dark' : 'gold', dur: L2 === 2 ? 1700 : 1000, sub: (bat ? sn(bat) : '') + '　第' + (s.HR || 1) + '号 ' + kinds });
+            const ms = (s.HR || 0) % 10 === 0 && s.HR ? '　節目の' : '　';
+            FX.bigText(ev.runs === 4 ? 'GRAND SLAM!!' : 'HOME RUN!!', { theme: opp ? 'dark' : (ev.runs === 4 || ms !== '　' ? 'rainbow' : 'gold'), dur: L2 === 2 ? 1700 : 1000, sub: (bat ? sn(bat) : '') + ms + '第' + (s.HR || 1) + '号 ' + kinds });
           }, PS.speed === 'slow' ? 1500 : PS.speed === 'fast' ? 600 : 1050);
         }
       } else if (ev.hit) {
@@ -500,6 +509,17 @@
         if (L2 === 2 && opp) { FX.stamp('三振!', { theme: 'blue', dur: 800, sound: false }); extra = 1.3; }
       } else if (ev.bk === 'DP' && L2 === 2 && opp) { FX.cutin('ゲッツー!!', { theme: 'green', dur: 900 }); extra = 1.5; }
       else if (ev.bk === 'E' && L2 === 2) { FX.play('groan'); }
+      // 試合中の記録
+      if (L2 === 2 && ev.bat && pb.box[ev.bat]) {
+        const b = pb.box[ev.bat];
+        pb.ms = pb.ms || {};
+        const key = function (k) { const kk = ev.bat + k; if (pb.ms[kk]) return false; pb.ms[kk] = 1; return true; };
+        const singles = (b.H || 0) - (b.D || 0) - (b.T || 0) - (b.HR || 0);
+        const delay = ev.bk === 'HR' ? 2900 : 1000;
+        if (singles >= 1 && b.D >= 1 && b.T >= 1 && b.HR >= 1 && key('cyc')) { setTimeout(function () { FX.play('fanfare'); FX.fireworks(6); FX.bigText('サイクル安打!!', { theme: 'rainbow', dur: 1900, sub: bat ? bat.name : '' }); }, delay); extra = Math.max(extra, 4.5); }
+        else if ((b.HR || 0) === 2 && ev.bk === 'HR' && key('hr2')) { setTimeout(function () { FX.cutin('本日2本目!!', { theme: opp ? 'dark' : 'gold', dur: 1200, pri: 2, sub: bat ? sn(bat) : '' }); }, delay + 200); extra = Math.max(extra, 4); }
+        else if ((b.H || 0) === 3 && ev.hit && key('h3')) { setTimeout(function () { FX.cutin('猛打賞!!', { theme: opp ? 'dark' : 'green', dur: 1100, pri: 1, sub: bat ? sn(bat) + '　3安打目' : '' }); }, delay); extra = Math.max(extra, 2.4); }
+      }
     } else if (ev.t === 'sb' && ev.cls === 'run' && mine && L2 === 2) {
       FX.cutin('盗塁成功!', { theme: 'green', dur: 800 }); extra = 1.4;
     } else if (ev.t === 'sub' && L2 === 2 && ev.side === us && /投手交代/.test(ev.text)) {
@@ -532,14 +552,60 @@
         if (us !== 0) FX.fireworks(4);
         FX.bigText('サヨナラ!!', { theme: us === 0 ? 'dark' : 'rainbow', dur: 1700, sub: (w.players[last.bat] ? sn(w.players[last.bat]) : '') });
       }
+      // 投手の大記録
+      let rec = null;
+      [0, 1].forEach(function (si) {
+        const used = res.used.filter(function (u) { return u.team === (si === 0 ? res.away : res.home); });
+        if (used.length !== 1 || res.winner !== si) return;
+        const b = pb.box[used[0].pid] || {};
+        const nm = w.players[used[0].pid] ? w.players[used[0].pid].name : '';
+        if (res.hits[1 - si] === 0) rec = { t: !(b.pBB || 0) && !res.errs[si] ? '完全試合!!!' : 'ノーヒットノーラン!!', nm: nm, big: true, mineSide: si === us };
+        else if (!(b.pR || 0)) rec = { t: '完封勝利!!', nm: nm, big: false, mineSide: si === us };
+      });
+      let t1 = t0;
+      if (rec && L2 > 0) {
+        t1 += rec.big ? 2200 : 1300;
+        setTimeout(function () {
+          if (rec.big) { FX.play('fanfare'); FX.fireworks(8); FX.bigText(rec.t, { theme: rec.mineSide || us == null ? 'rainbow' : 'dark', dur: 2000, sub: rec.nm }); }
+          else FX.cutin(rec.t, { theme: rec.mineSide || us == null ? 'gold' : 'dark', dur: 1200, sub: rec.nm, pri: 2 });
+        }, t0);
+      }
+      pb.endFx = t1 + 1800;
       setTimeout(function () {
-        if (won) { FX.play('jingle'); FX.confetti({ colors: [pb.colors[us], '#ffffff', '#ffe27a', '#ffb52e'] }); FX.stamp('勝利!!', { theme: 'gold', dur: 1600, sound: false }); }
+        if (won) { FX.play('jingle'); FX.confetti({ colors: [pb.colors[us], '#ffffff', '#ffe27a', '#ffb52e'] }); FX.stamp('勝利!!', { theme: 'gold', dur: 1600, sound: false }); if (L2 > 0) setTimeout(function () { heroInterview(pb, res, us, walkoff ? last.bat : null); }, 1700); }
         else if (lost) { FX.play('lose'); FX.stamp('敗戦', { theme: 'dark', dur: 1300, sound: false }); }
         else if (us != null) FX.stamp('引き分け', { theme: 'blue', dur: 1200 });
         else FX.stamp('GAME SET', { theme: 'red', dur: 1100 });
-      }, t0);
+      }, t1);
     }
     return extra;
+  }
+  /* ---------- ヒーローインタビュー ---------- */
+  function heroInterview(pb, res, us, walkoffBat) {
+    const w = W();
+    const tid = us === 0 ? res.away : res.home;
+    let best = null, bv = -1;
+    Object.keys(pb.box).forEach(function (pid) {
+      const t = L.teamOfPlayer(w, pid); if (!t || t.id !== tid) return;
+      const b = pb.box[pid];
+      let v = 0;
+      if (b.PA) v += (b.H || 0) * 1.2 + (b.HR || 0) * 3 + (b.RBI || 0) * 1.6 + (b.SB || 0) * 0.6 + (b.BB || 0) * 0.3;
+      if (b.pG) v += (b.OUT || 0) / 3 * 0.55 + (b.pSO || 0) * 0.2 - (b.pR || 0) * 0.9 + (res.dec.W === pid ? 2.5 : 0) + (res.dec.S === pid ? 1.5 : 0);
+      if (pid === walkoffBat) v += 6;
+      if (v > bv) { bv = v; best = pid; }
+    });
+    const p = best && w.players[best]; if (!p) return;
+    const b = pb.box[best];
+    let line, q;
+    if (b.pG && (b.OUT || 0) >= 3 && !(b.PA && (b.H || 0) > 0 && (b.OUT || 0) < 15)) {
+      line = DS.fmtIPja(b.OUT || 0) + '回 ' + (b.pR || 0) + '失点 ' + (b.pSO || 0) + '奪三振' + (res.dec.W === best ? '　勝利投手' : res.dec.S === best ? '　セーブ' : '');
+      q = res.used.filter(function (u) { return u.team === tid; }).length === 1 ? '最後まで投げ切れて最高です！ キャッチャーのリードのおかげです！' : res.dec.S === best ? '最後はしっかり締めました！ 任されたところは絶対に抑えます！' : '野手のみんなが打ってくれたので、思い切り腕を振れました！';
+    } else {
+      line = (b.AB || 0) + '打数' + (b.H || 0) + '安打' + (b.HR ? ' ' + b.HR + '本塁打' : '') + (b.RBI ? ' ' + b.RBI + '打点' : '');
+      q = best === walkoffBat ? 'サヨナラは最高です！！ ファンの皆さんの声援が背中を押してくれました！' : (b.HR || 0) >= 2 ? '2本とも完璧でした！ まだまだ打ちますよ！' : b.HR ? '打った瞬間、いったと思いました！' : (b.RBI || 0) >= 3 ? 'チャンスで回ってくると燃えるんです！' : (b.H || 0) >= 3 ? '今日は球がよく見えていました！' : 'チーム一丸でつかんだ勝利です！';
+    }
+    FX.play('cheer');
+    FX.overlay('<div class="hc-k">HERO INTERVIEW</div><div class="hc-ava">' + App.avatar(p) + '</div><div class="hc-name">' + esc(p.name) + '</div><div class="hc-line">' + esc(line) + '</div><div class="hc-q">「' + esc(q) + '」<br><span class="small">明日も応援よろしくお願いします！</span></div>', { dur: PS.autoNext ? 3600 : 6000 });
   }
 
   /* ---------- アクション ---------- */
@@ -563,6 +629,7 @@
     const pb = App.pb;
     if (PS.autoNext && pb && pb.finished && W().season.phase !== 'done') startDay(true);
   };
+  A.penTrendTbl = function () { PS.trendTbl = !PS.trendTbl; const s = $('#pen-side'); if (s) s.innerHTML = sideHtml(); };
   A.penTab = function (el) { PS.tab = el.dataset.v; const s = $('#pen-side'); if (s) s.innerHTML = sideHtml(); };
   A.penLead = function (el) { PS.lead = el.dataset.v; const s = $('#pen-side'); if (s) s.innerHTML = sideHtml(); };
   A.nextSeason = function () {

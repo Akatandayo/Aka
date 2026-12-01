@@ -173,6 +173,7 @@
     }
     return days; // [day][game] = [homeTid, awayTid]
   }
+  function zeroTrend(tids) { const v = {}; tids.forEach(function (id) { v[id] = 0; }); return v; }
   function newSeason(world) {
     const tids = world.teams.map(function (t) { return t.id; });
     const rec = {};
@@ -180,7 +181,8 @@
     world.season = {
       year: world.year, games: world.settings.games, dh: world.settings.dh, day: 0,
       schedule: makeSchedule(DS.shuffle(tids.slice()), world.settings.games),
-      results: [], stats: {}, rec: rec, fat: {}, inj: {}, rot: {}, phase: 'regular', series: null, awards: null, att: 0
+      results: [], stats: {}, rec: rec, fat: {}, inj: {}, rot: {}, phase: 'regular', series: null, awards: null, att: 0,
+      trend: [{ d: 0, v: zeroTrend(tids) }], news: []
     };
     world.teams.forEach(function (t) { world.season.rot[t.id] = 0; });
     Object.keys(world.players).forEach(function (id) { world.players[id].cond = 0; });
@@ -303,6 +305,7 @@
   function finalizeGame(world, res, statsApplied) {
     const st = world.season;
     if (!statsApplied) applyBox(world, res.box);
+    detectNews(world, res);
     const hs = res.score[1], as = res.score[0];
     if (st.phase === 'regular') {
       const rh = st.rec[res.home], ra = st.rec[res.away];
@@ -327,6 +330,73 @@
     res.injuries.forEach(function (x) { if (!(st.inj[x.pid] > 0)) st.inj[x.pid] = x.days; });
   }
   // 1日の終わり：日付を進め、回復
+  /* ---------- ニュース（記録・節目） ---------- */
+  function detectNews(world, res) {
+    const st = world.season;
+    if (!st.news) st.news = [];
+    const P = world.players;
+    const out = [];
+    function push(pid, text, big) { const t = teamOfPlayer(world, pid); out.push({ pid: pid, tid: t ? t.id : null, t: text, big: !!big }); }
+    Object.keys(res.box).forEach(function (pid) {
+      const b = res.box[pid], p = P[pid]; if (!p) return;
+      const s = st.stats[pid] || {};
+      const t = teamOfPlayer(world, pid); const nm = p.name + '（' + (t ? t.short : '') + '）';
+      if ((b.H || 0) >= 4) push(pid, nm + 'が' + b.H + '安打の大当たり', false);
+      else if ((b.H || 0) >= 3 && t && t.isUser) push(pid, nm + 'が猛打賞', false);
+      if ((b.HR || 0) >= 2) push(pid, nm + 'が1試合' + b.HR + '本塁打', b.HR >= 3);
+      const singles = (b.H || 0) - (b.D || 0) - (b.T || 0) - (b.HR || 0);
+      if (singles >= 1 && b.D >= 1 && b.T >= 1 && b.HR >= 1) push(pid, nm + 'がサイクル安打を達成！', true);
+      const hr = s.HR || 0, hr0 = hr - (b.HR || 0);
+      [10, 20, 30, 40, 50, 60].forEach(function (m) { if (hr0 < m && hr >= m) push(pid, nm + 'が今季' + m + '号', m >= 40); });
+      const h = s.H || 0, h0 = h - (b.H || 0);
+      [100, 150, 200].forEach(function (m) { if (h0 < m && h >= m) push(pid, nm + 'が今季' + m + '安打', m >= 200); });
+      if (b.W && [10, 15, 20, 25].indexOf(s.W || 0) >= 0) push(pid, nm + 'が今季' + s.W + '勝目', (s.W || 0) >= 20);
+      if (b.SV && [20, 30, 40, 50].indexOf(s.SV || 0) >= 0) push(pid, nm + 'が今季' + s.SV + 'セーブ', false);
+      if ((b.pSO || 0) >= 10) push(pid, nm + 'が' + b.pSO + '奪三振の快投', (b.pSO || 0) >= 15);
+    });
+    [0, 1].forEach(function (si) {
+      const tid = si === 0 ? res.away : res.home;
+      const used = res.used.filter(function (u) { return u.team === tid; });
+      if (used.length !== 1) return;
+      const pid = used[0].pid, b = res.box[pid] || {};
+      const p = P[pid]; if (!p) return;
+      const t = teamOfPlayer(world, pid); const nm = p.name + '（' + (t ? t.short : '') + '）';
+      if (res.hits[1 - si] === 0 && (b.OUT || 0) >= 24) {
+        if (!(b.pBB || 0) && !res.errs[si]) push(pid, nm + 'が完全試合を達成！！', true);
+        else push(pid, nm + 'がノーヒットノーランを達成！', true);
+      } else if (res.winner === si && !(b.pR || 0)) push(pid, nm + 'が完封勝利', false);
+    });
+    out.forEach(function (x) { x.d = st.day; x.ph = st.phase; st.news.unshift(x); });
+    if (st.news.length > 120) st.news.length = 120;
+    return out;
+  }
+
+  /* ---------- チーム力・予告先発 ---------- */
+  function teamPower(world, team) {
+    validateTeam(world, team);
+    const P = world.players;
+    const lu = team.lineup.map(function (e) { return { p: P[e.pid], pos: e.pos }; }).filter(function (e) { return e.p; });
+    const avg = function (a) { return a.length ? a.reduce(function (x, y) { return x + y; }, 0) / a.length : 0; };
+    const bat = avg(lu.map(function (e) { return DS.hitValue(e.p); })) / 2.7;
+    const fld = lu.filter(function (e) { return e.pos !== 'DH'; });
+    const def = avg(fld.map(function (e) { return DS.defValue(e.p, e.pos); }));
+    const spd = avg(lu.map(function (e) { return e.p.speed; }));
+    const rot = team.rotation.map(function (id) { return P[id]; }).filter(Boolean);
+    const pen = team.bullpen.map(function (id) { return P[id]; }).filter(Boolean).sort(function (a, b) { return DS.overall(b) - DS.overall(a); }).slice(0, 3);
+    if (team.closer && P[team.closer]) pen.push(P[team.closer]);
+    const pit = avg(rot.map(DS.overall)) * 0.7 + avg(pen.map(DS.overall)) * 0.3;
+    return { bat: bat, pit: pit, def: def, spd: spd };
+  }
+  function probableStarter(world, team) {
+    const st = world.season, P = world.players;
+    const rot = (team.rotation || []).map(function (id) { return P[id]; }).filter(Boolean);
+    for (let i = 0; i < rot.length; i++) {
+      const c = rot[((st.rot[team.id] || 0) + i) % rot.length];
+      if (!(st.inj[c.id] > 0) && (st.fat[c.id] || 0) <= 18) return c;
+    }
+    return rot[0] || null;
+  }
+
   function endDay(world) {
     const st = world.season;
     const P = world.players;
@@ -352,6 +422,10 @@
     });
     if (st.phase === 'regular') {
       st.day++;
+      if (!st.trend) st.trend = [{ d: 0, v: zeroTrend(world.teams.map(function (t) { return t.id; })) }];
+      const v = {};
+      world.teams.forEach(function (t) { const r = st.rec[t.id]; v[t.id] = r.W - r.L; });
+      st.trend.push({ d: st.day, v: v });
       if (st.day >= st.schedule.length) startSeries(world);
     } else if (st.phase === 'series') {
       st.day++;
@@ -601,6 +675,7 @@
   }
 
   G.DS_LEAGUE = {
+    teamPower: teamPower, probableStarter: probableStarter, detectNews: detectNews,
     CPU_TEAMS: CPU_TEAMS, LEVELS: LEVELS, LEVEL_NAMES: LEVEL_NAMES, BAT_KEYS: BAT_KEYS, PIT_KEYS: PIT_KEYS, ROSTER_MAX: ROSTER_MAX,
     createWorld: createWorld, autoArrange: autoArrange, validateTeam: validateTeam, newSeason: newSeason, nextSeason: nextSeason,
     simulateDay: simulateDay, finalizeGame: finalizeGame, endDay: endDay, applyDeltas: applyDeltas, applyBox: applyBox,

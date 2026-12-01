@@ -7,7 +7,7 @@
   const esc = DS.esc;
 
   const App = G.App = {
-    world: null, view: 'home', actions: {}, sub: { team: { tab: 'order' }, vault: { tab: 'list', filter: 'all', sort: 'new' }, pen: { tab: 'stand', lead: 'bat' } },
+    world: null, view: 'home', actions: {}, sub: { team: { tab: 'order' }, vault: { tab: 'list', filter: 'all', sort: 'new', view: 'card' }, pen: { tab: 'stand', lead: 'bat' } },
     views: {}, onLeave: {}
   };
   const $ = function (sel, root) { return (root || document).querySelector(sel); };
@@ -165,7 +165,7 @@
     const ov = DS.overall(p);
     const sub = [App.posName(p), DS.handStr(p)];
     if (p.type === 'B' && p.sub && p.sub.length) sub.push('サブ:' + p.sub.map(function (s) { return DS.POS[s].s; }).join(''));
-    return '<div class="sheet-head"><div class="uni" style="background:' + App.uniColor(p) + '">' + (p.num || '−') + '</div>' +
+    return '<div class="sheet-head"><div class="uni ava-box" style="position:relative;overflow:visible"><div style="width:100%;height:100%;border-radius:10px;overflow:hidden">' + (App.avatar ? App.avatar(p) : '') + '</div>' + (p.num ? '<span class="num-badge">' + p.num + '</span>' : '') + '</div>' +
       '<div style="min-width:0"><div class="sheet-name">' + esc(p.name) + '</div><div class="sheet-sub">' + sub.join('・') + (extra || '') + '</div>' +
       '<div class="sheet-sub">成長:' + esc(p.growth) + '　素質:' + esc(p.talent) + (p.draft ? '　' + esc(p.draft) : '') + '</div></div>' +
       '<div class="ovr"><div class="small muted">総合</div>' + App.rk(ov) + '<div class="n">' + ov + '</div></div></div>';
@@ -412,10 +412,27 @@
       '<section class="panel"><div class="panel-h"><h3>最近の試合</h3></div>' + (news ? '<div class="news">' + news + '</div>' : '<div class="empty">まだ試合をしていません。ペナントから開幕しよう</div>') +
       '<div class="sep"></div><div class="mini">' + (hit ? '<span>打率トップ <b>' + esc(DS.surname(hit.p.name)) + ' ' + DS.fmtAvg(Math.round(hit.v * 1000), 1000) + '</b></span>' : '') + (hr ? '<span>本塁打 <b>' + esc(DS.surname(hr.p.name)) + ' ' + hr.v + '本</b></span>' : '') + (win ? '<span>勝利 <b>' + esc(DS.surname(win.p.name)) + ' ' + win.v + '勝</b></span>' : '') + '</div></section>' +
       '<section class="panel"><div class="panel-h"><h3>最近育成した選手</h3><button class="btn small" data-act="go" data-v="vault">名鑑へ</button></div>' +
-      (recent.length ? '<div class="pcards">' + recent.map(App.pcard).join('') + '</div>' : '<div class="empty">まだ育成した選手はいません</div>') + '</section>' +
+      (recent.length ? '<div class="tcards">' + recent.map(function (p) { return App.tcard(p); }).join('') + '</div>' : '<div class="empty">まだ育成した選手はいません</div>') + '</section>' +
       '</div>' +
+      homeNextHtml() +
       standingsPanel() +
+      '<div class="grid2"><section class="panel"><div class="panel-h"><h3>貯金の推移</h3></div>' + App.trendChart() + '</section>' +
+      '<section class="panel"><div class="panel-h"><h3>リーグニュース</h3></div>' + App.newsHtml(8) + '</section></div>' +
       '</div>';
+  };
+  function homeNextHtml() {
+    const w = App.world, t = userTeam(), st = w.season;
+    const g = L.todaysGames(w).find(function (x) { return x[0] === t.id || x[1] === t.id; });
+    if (!g) return '';
+    return '<section class="panel"><div class="panel-h"><h3>' + (st.phase === 'series' ? '優勝決定シリーズ 第' + (st.series.games.length + 1) + '戦' : '次の試合　' + L.dateOf(w, st.day)) + '</h3><button class="btn small primary" data-act="go" data-v="pennant">観戦する</button></div>' + App.vsCard(g[1], g[0]) + '</section>';
+  }
+  App.newsHtml = function (n) {
+    const w = App.world, st = w.season, ut = userTeam();
+    const list = (st.news || []).slice(0, n || 10);
+    if (!list.length) return '<div class="empty">猛打賞・完封・節目の記録などがここに流れます</div>';
+    return '<div class="newsfeed">' + list.map(function (x) {
+      return '<div class="' + (x.big ? 'big ' : '') + (x.tid === ut.id ? 'mine' : '') + '"><span class="d">' + (x.ph === 'series' ? '決定S' : L.dateOf(w, Math.max(0, x.d))) + '</span>' + esc(x.t) + '</div>';
+    }).join('') + '</div>';
   };
   function standingsPanel() {
     const w = App.world;
@@ -444,15 +461,17 @@
   /* ---------- 名鑑 ---------- */
   App.views.vault = function () {
     const w = App.world, sv = App.sub.vault;
-    const tabs = '<div class="tabs">' + [['list', '育成選手'], ['hist', '歴代記録'], ['import', '選手コード読込']].map(function (t) { return '<button class="' + (sv.tab === t[0] ? 'on' : '') + '" data-act="vtab" data-v="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
+    const tabs = '<div class="tabs">' + [['list', '育成選手'], ['dex', '特殊能力図鑑'], ['hist', '歴代記録'], ['import', '選手コード読込']].map(function (t) { return '<button class="' + (sv.tab === t[0] ? 'on' : '') + '" data-act="vtab" data-v="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>';
     let body = '';
     if (sv.tab === 'list') {
       let list = Object.keys(w.players).map(function (id) { return w.players[id]; }).filter(function (p) { return p.origin === 'success' || p.origin === 'import'; });
       if (sv.filter !== 'all') list = list.filter(function (p) { return p.type === sv.filter; });
       if (sv.sort === 'ov') list.sort(function (a, b) { return DS.overall(b) - DS.overall(a); }); else list.reverse();
       const seg = function (key, val, label) { return '<button class="' + (sv[key] === val ? 'on' : '') + '" data-act="vset" data-k="' + key + '" data-v="' + val + '">' + label + '</button>'; };
-      body = '<div class="row" style="margin-bottom:10px"><div class="seg">' + seg('filter', 'all', 'すべて') + seg('filter', 'B', '野手') + seg('filter', 'P', '投手') + '</div><div class="seg">' + seg('sort', 'new', '新しい順') + seg('sort', 'ov', '総合順') + '</div><span class="small muted">名鑑 ' + w.vault.length + '人 / 所属 ' + (list.length - list.filter(function (p) { return w.vault.indexOf(p.id) >= 0; }).length) + '人</span></div>' +
-        (list.length ? '<div class="pcards">' + list.map(App.pcard).join('') + '</div>' : '<div class="empty">育成した選手はまだいません。<br><button class="btn primary" style="margin-top:10px" data-act="go" data-v="success">サクセスへ</button></div>');
+      body = '<div class="row" style="margin-bottom:10px"><div class="seg">' + seg('filter', 'all', 'すべて') + seg('filter', 'B', '野手') + seg('filter', 'P', '投手') + '</div><div class="seg">' + seg('sort', 'new', '新しい順') + seg('sort', 'ov', '総合順') + '</div><div class="seg">' + seg('view', 'card', 'カード') + seg('view', 'list', 'リスト') + '</div><span class="small muted">名鑑 ' + w.vault.length + '人 / 所属 ' + (list.length - list.filter(function (p) { return w.vault.indexOf(p.id) >= 0; }).length) + '人</span></div>' +
+        (list.length ? (sv.view === 'list' ? '<div class="pcards">' + list.map(App.pcard).join('') + '</div>' : '<div class="tcards">' + list.map(function (p) { return App.tcard(p); }).join('') + '</div>') : '<div class="empty">育成した選手はまだいません。<br><button class="btn primary" style="margin-top:10px" data-act="go" data-v="success">サクセスへ</button></div>');
+    } else if (sv.tab === 'dex') {
+      body = dexHtml();
     } else if (sv.tab === 'hist') {
       body = w.history.length ? w.history.slice().reverse().map(function (h) {
         const champ = h.champ ? L.teamById(w, h.champ) : null, reg = L.teamById(w, h.regular);
@@ -464,6 +483,59 @@
     }
     return '<div class="stack"><div class="panel-h" style="margin:0"><h2>選手名鑑</h2></div>' + tabs + body + '</div>';
   };
+  /* ---------- 特殊能力図鑑 ---------- */
+  App.dexSet = function () {
+    const w = App.world;
+    const set = new Set(w.dex || []);
+    Object.keys(w.players).forEach(function (id) {
+      const p = w.players[id];
+      if (p.origin !== 'success' && p.origin !== 'import') return;
+      p.sp.forEach(function (a) { set.add(a); });
+      Object.keys(p.ranks || {}).forEach(function (k) { const v = AB.rankVal(p.ranks[k]); if (v > 0) set.add('rank:' + k + ':b'); if (v < 0) set.add('rank:' + k + ':r'); });
+    });
+    return set;
+  };
+  App.dexRecord = function (p) {
+    const w = App.world; if (!w.dex) w.dex = [];
+    const set = new Set(w.dex);
+    p.sp.forEach(function (a) { set.add(a); });
+    Object.keys(p.ranks || {}).forEach(function (k) { const v = AB.rankVal(p.ranks[k]); if (v > 0) set.add('rank:' + k + ':b'); if (v < 0) set.add('rank:' + k + ':r'); });
+    w.dex = Array.from(set);
+  };
+  function dexHtml() {
+    const got = App.dexSet();
+    const sv = App.sub.vault;
+    const t = sv.dexT || 'B';
+    const kinds = [['g', '金特'], ['b', '青特'], ['br', '青赤特'], ['r', '赤特'], ['gr', '緑特']];
+    const prog = [];
+    let all = 0, have = 0;
+    kinds.forEach(function (k) {
+      ['B', 'P'].forEach(function (tt) {
+        const ids = AB.listBy(tt, k[0]);
+        const n = ids.filter(function (id) { return got.has(id); }).length;
+        all += ids.length; have += n;
+      });
+    });
+    const rkeys = Object.keys(AB.RANK_ABIL);
+    rkeys.forEach(function (k) { all += 2; if (got.has('rank:' + k + ':b')) have++; if (got.has('rank:' + k + ':r')) have++; });
+    kinds.forEach(function (k) {
+      const ids = AB.listBy(t, k[0]);
+      const n = ids.filter(function (id) { return got.has(id); }).length;
+      prog.push('<div class="dex-k"><div class="small muted">' + (t === 'B' ? '野手' : '投手') + 'の' + k[1] + '</div><div class="n">' + n + ' / ' + ids.length + '</div><div class="bar"><i style="width:' + (ids.length ? n / ids.length * 100 : 0) + '%"></i></div></div>');
+    });
+    let h = '<section class="panel stack"><div class="panel-h" style="margin:0"><h3>収集率 ' + have + ' / ' + all + '（' + Math.round(have / all * 100) + '%）</h3><div class="seg"><button class="' + (t === 'B' ? 'on' : '') + '" data-act="dexT" data-v="B">野手</button><button class="' + (t === 'P' ? 'on' : '') + '" data-act="dexT" data-v="P">投手</button></div></div>' +
+      '<p class="small muted" style="margin:0">サクセスで一度でも習得した特殊能力が色付きになります。能力をタップすると効果を表示します。</p><div class="dex-prog">' + prog.join('') + '</div><div id="abdesc" class="small" style="min-height:1.4em"></div>';
+    kinds.forEach(function (k) {
+      const ids = AB.listBy(t, k[0]);
+      h += '<div><h3 style="margin:6px 0">' + k[1] + '</h3><div class="chips">' + ids.map(function (id) { return '<button class="ab ab-' + ABIL[id].k + (got.has(id) ? '' : ' locked') + '" data-act="abinfo" data-id="' + id + '">' + esc(ABIL[id].n) + '</button>'; }).join('') + '</div></div>';
+    });
+    const rk = rkeys.filter(function (k) { const ra = AB.RANK_ABIL[k]; return ra.t === t || ra.t === 'X'; });
+    h += '<div><h3 style="margin:6px 0">ランク制（A〜C 青 / E〜G 赤）</h3><div class="chips">' + rk.map(function (k) {
+      return '<button class="ab ab-b' + (got.has('rank:' + k + ':b') ? '' : ' locked') + '" data-act="rankinfo" data-k="' + k + '">' + AB.RANK_ABIL[k].n + ' A〜C</button><button class="ab ab-r' + (got.has('rank:' + k + ':r') ? '' : ' locked') + '" data-act="rankinfo" data-k="' + k + '">' + AB.RANK_ABIL[k].n + ' E〜G</button>';
+    }).join('') + '</div></div></section>';
+    return h;
+  }
+  A.dexT = function (el) { App.sub.vault.dexT = el.dataset.v; App.render(); };
   A.vtab = function (el) { App.sub.vault.tab = el.dataset.v; App.render(); };
   A.vset = function (el) { App.sub.vault[el.dataset.k] = el.dataset.v; App.render(); };
   A.importPlayer = function () {

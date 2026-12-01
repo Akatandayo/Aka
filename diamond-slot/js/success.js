@@ -64,6 +64,17 @@
   const GROWTH_MUL = { '早熟': [1.25, 1.05, 0.85], '普通': [1.0, 1.05, 1.05], '晩成': [0.82, 1.0, 1.35] };
 
   /* ---------- 新規 ---------- */
+  const SCHOOLS = ['桜ヶ丘', '明星', '白鷺', '青嵐', '黒潮', '北辰', '南陵', '東雲', '西海', '朱雀', '玄武', '白虎', '青龍', '鳳凰', '翔洋', '大和', '武蔵', '美浜', '霧島', '金剛', '星城', '常盤', '若葉', '紅陵', '蒼天', '雷門', '鷲尾', '新緑'];
+  const SUFFIX = ['高校', '学園', '実業', '工業', '商業', '学院', '大付属'];
+  function school() { return DS.pick(SCHOOLS) + DS.pick(SUFFIX); }
+  // 練習レベル（同じ練習を続けると上がる）
+  const LV_EXP = [0, 2, 5, 9, 14];
+  function plevel(run, id) {
+    const e = (run.pexp && run.pexp[id]) || 0;
+    let lv = 1;
+    for (let i = 1; i < LV_EXP.length; i++) if (e >= LV_EXP[i]) lv = i + 1;
+    return lv;
+  }
   function newRun(o) {
     const p = DS.blankPlayer(o.type, o.pos);
     p.name = o.name || DS.genName();
@@ -93,7 +104,9 @@
     return {
       p: p, turn: 0, hp: 100, mood: 0, rush: 0, injured: 0, eval: 0, teamBonus: 0,
       trajG: 0, brkG: 0, log: [], gets: [], records: [], pending: null, done: false, draft: null,
-      senbatsu: false, flags: {}, spins: 0
+      senbatsu: false, flags: {}, spins: 0,
+      pexp: {}, data: { g: 0, big: 0, gold: 0, hamari: 0 }, rushSum: null,
+      rival: { school: school(), name: DS.genName() }
     };
   }
   function stage(run) { return CAL[Math.min(run.turn, CAL.length - 1)]; }
@@ -343,6 +356,9 @@
     const cost = (menu.id === 'men' ? 12 : 18) + (st.camp ? 8 : 0);
     run.hp = Math.max(0, run.hp - cost);
     const mul = multiplier(run);
+    const inRush = run.rush > 0;
+    const lv = plevel(run, menu.id);
+    res.lv = lv;
     const w = weights(run, menu.sym);
     const role = lottery(run);
     let reels;
@@ -368,16 +384,17 @@
       allBonus = 6;
       msgs.push({ t: '――球場が静まり返った…　伝説の一振り！！', c: 'gold' });
       giveGold(run, msgs); giveGold(run, msgs);
-      run.rush = 5; run.mood = 2;
-      msgs.push({ t: '覚醒ラッシュ突入！（5回）', c: 'gold' });
+      run.mood = 2;
+      if (inRush) { run.rush += 5; res.uwa = 5; msgs.push({ t: '上乗せ +5G！！', c: 'gold' }); }
+      else { run.rush = 5; run.rushSum = { g: 0, gains: {} }; msgs.push({ t: '覚醒ラッシュ突入！（5回）', c: 'gold' }); }
     } else if (cnt.seven === 3) {
       allBonus = 4;
       msgs.push({ t: '７７７　覚醒！！ 全能力が大きく伸びた', c: 'gold' });
       giveGold(run, msgs);
       giveBlue(run, msgs);
-      run.rush = Math.max(run.rush, 3);
       if (run.mood < 2) run.mood++;
-      msgs.push({ t: '覚醒ラッシュ突入！（3回）', c: 'gold' });
+      if (inRush) { run.rush += 3; res.uwa = 3; msgs.push({ t: '上乗せ +3G！！', c: 'gold' }); }
+      else { run.rush = 3; run.rushSum = { g: 0, gains: {} }; msgs.push({ t: '覚醒ラッシュ突入！（3回）', c: 'gold' }); }
     } else if (cnt.seven === 2) {
       allBonus = 1.5;
       msgs.push({ t: 'リーチ！ 惜しい…けど調子が上がった', c: 'up' });
@@ -388,7 +405,7 @@
       const n = cnt[s] || 0;
       let pts = PTS[n] + allBonus;
       if (!pts) return;
-      if (s === menu.sym) pts *= 1.4;
+      if (s === menu.sym) pts *= 1.3 * (1 + 0.1 * (lv - 1));
       if (n === 3) msgs.push({ t: SYM[s].n + 'トリプル！ 大成功！', c: 'up' });
       applyPoints(run, s, pts * mul, gains, msgs);
     });
@@ -411,7 +428,31 @@
       run.hp = Math.max(0, run.hp - 8);
       msgs.push({ t: '少し体を痛めた（体力-8）', c: '' });
     }
-    if (run.rush > 0 && role !== 'freeze' && !(cnt.seven === 3)) { run.rush--; if (run.rush === 0) msgs.push({ t: '覚醒ラッシュ終了', c: '' }); }
+    // ラッシュ中の上乗せ
+    if (inRush && role !== 'freeze' && cnt.seven !== 3 && (cnt.star === 2 || cnt.seven === 2)) {
+      const add = cnt.seven === 2 ? DS.ri(2, 4) : DS.ri(1, 2);
+      run.rush += add; res.uwa = add;
+      msgs.push({ t: '上乗せ +' + add + 'G！', c: 'gold' });
+    }
+    // ラッシュの獲得集計
+    if (inRush && run.rushSum) {
+      run.rushSum.g++;
+      Object.keys(gains).forEach(function (k) { run.rushSum.gains[k] = (run.rushSum.gains[k] || 0) + gains[k]; });
+    }
+    if (run.rush > 0 && inRush && role !== 'freeze' && !(cnt.seven === 3)) {
+      run.rush--;
+      if (run.rush === 0) { msgs.push({ t: '覚醒ラッシュ終了', c: '' }); res.rushEnd = run.rushSum || { g: 0, gains: {} }; run.rushSum = null; }
+    }
+    // データカウンター
+    if (!run.data) run.data = { g: 0, big: 0, gold: 0, hamari: 0 };
+    run.data.g++;
+    if (role === 'freeze' || cnt.seven === 3) { run.data.big++; run.data.hamari = 0; } else run.data.hamari++;
+    if (cnt.star === 3) run.data.gold++;
+    // 練習レベル
+    if (!run.pexp) run.pexp = {};
+    run.pexp[menu.id] = (run.pexp[menu.id] || 0) + 1;
+    const nlv = plevel(run, menu.id);
+    if (nlv > lv) { res.lvUp = nlv; msgs.push({ t: menu.n + '練習がLv' + nlv + 'に上がった！', c: 'up' }); }
     finishTurn(run, res);
     return res;
   }
@@ -635,6 +676,7 @@
   G.DS_SUCCESS = {
     SYM: SYM, MENU: MENU, CAL: CAL, MOOD_NAME: MOOD_NAME, symList: symList,
     newRun: newRun, stage: stage, kindOf: kindOf, endTournament: endTournament, stageLabel: stageLabel, practice: practice, resolveEvent: resolveEvent, eventById: eventById,
+    plevel: plevel, LV_EXP: LV_EXP, school: school,
     tournament: tournament, draft: draft, autoPick: autoPick, multiplier: multiplier, teamPower: teamPower
   };
 })(typeof window !== 'undefined' ? window : globalThis);

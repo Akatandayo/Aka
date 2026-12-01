@@ -208,6 +208,18 @@
     setTimeout(close, dur);
   }
 
+  // タップで閉じるオーバーレイカード（ヒーローインタビュー、ラッシュ結果など）
+  FX.overlay = function (html, o) {
+    o = o || {};
+    return new Promise(function (resolve) {
+      const d = el('<div class="hero-card' + (o.cls ? ' ' + o.cls : '') + '">' + html + '<div class="hc-tap">タップで閉じる</div></div>', 'fx-hero');
+      let done = false;
+      function close() { if (done) return; done = true; d.remove(); resolve(); }
+      d.addEventListener('click', close);
+      setTimeout(close, o.dur || 4200);
+    });
+  };
+
   /* ---------------- パーティクル ---------------- */
   let cv = null, cx = null, parts = [], running = false, dpr = 1;
   function canvas() {
