@@ -62,6 +62,16 @@
     s.label = team.name;
     return s;
   };
+  // 好きな選手を集めたチーム（オールスターなど）。写真は名鑑のものを参照
+  T.customSnap = function (id, name, short, color, players) {
+    const w = App.world;
+    const s = {
+      v: 1, id: id, live: true, tid: id, name: name, short: short, color: color, year: w.season.year, rec: { W: 0, L: 0, T: 0 },
+      origin: 'cpu', dh: true, players: players.map(cleanPlayer), lineup: [], rotation: [], closer: null, bullpen: [], stats: {}, photos: {}, logo: null, label: name
+    };
+    T.normalize(s);
+    return s;
+  };
   // 保存用（写真とロゴを小さくして中に入れる）
   T.fromWorld = function (team, label) {
     const s = baseSnap(team);
@@ -252,6 +262,29 @@
     return App.kv.del(STORE, id);
   };
 
+  // バックアップから戻す（ID・出どころ・保存日時は保つ）
+  T.restore = function (raw) {
+    const snap = T.sanitize(raw);
+    if (typeof raw.id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(raw.id)) snap.id = raw.id;
+    if (['mine', 'code', 'lobby'].indexOf(raw.origin) >= 0) snap.origin = raw.origin;
+    snap.savedAt = num(raw.savedAt, 0, 1e15, Date.now());
+    if (raw.lobby && typeof raw.lobby.uid === 'string' && typeof raw.lobby.key === 'string') snap.lobby = { uid: raw.lobby.uid.slice(0, 80), key: raw.lobby.key.slice(0, 40) };
+    return snap;
+  };
+  T.replaceAll = function (rawList) {
+    return (T.loaded ? Promise.resolve() : T.load()).then(function () {
+      return Promise.all(T.list.slice().map(function (x) { return T.remove(x.id); }));
+    }).then(function () {
+      let p = Promise.resolve();
+      rawList.slice(0, MAX_SAVED).forEach(function (raw) {
+        let snap = null;
+        try { snap = T.restore(raw); } catch (e) { snap = null; }
+        if (snap) p = p.then(function () { return T.put(snap); });
+      });
+      return p;
+    }).then(function () { T.list.sort(function (a, b) { return (b.savedAt || 0) - (a.savedAt || 0); }); });
+  };
+
   /* ---------------- チームコード・チームファイル ---------------- */
   function exportObj(snap, withPhotos) {
     return {
@@ -284,6 +317,18 @@
     return Promise.resolve('DST0:' + b64(raw));
   };
   T.toFileText = function (snap) { return JSON.stringify(exportObj(snap, true)); };
+  // 文字列の圧縮・展開（クラウドセーブでも使う）。z=1 は deflate、z=0 は圧縮なしの base64
+  App.zipText = function (text) {
+    const raw = new TextEncoder().encode(text);
+    if (G.CompressionStream) return pipe(raw, new CompressionStream('deflate-raw')).then(function (z) { return { z: 1, s: b64(z) }; }, function () { return { z: 0, s: b64(raw) }; });
+    return Promise.resolve({ z: 0, s: b64(raw) });
+  };
+  App.unzipText = function (s, z) {
+    const u = unb64(s);
+    if (!z) return Promise.resolve(new TextDecoder().decode(u));
+    if (!G.DecompressionStream) return Promise.reject(new Error('nocomp'));
+    return pipe(u, new DecompressionStream('deflate-raw')).then(function (x) { return new TextDecoder().decode(x); });
+  };
   // コード・ファイルの中身 → 検証済みスナップショット
   T.parse = function (text) {
     const t = String(text || '').trim();

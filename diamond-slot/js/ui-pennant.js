@@ -127,6 +127,8 @@
     const w = W();
     stopTimers();
     if (w.season.phase === 'done') { App.pb = null; renderView(); return; }
+    // オールスターを見ずに進むときは結果だけ記録
+    if (App.allStar && App.allStar.pending(w)) App.allStar.quickAnnounce();
     const results = L.simulateDay(w);
     if (!results.length) { L.endDay(w); App.save(); renderView(); return; }
     const ut = App.userTeam();
@@ -282,6 +284,7 @@
     function step() {
       for (let j = 0; j < 3; j++) {
         if (k >= n || w.season.phase === 'done' || (untilPhaseChange && w.season.phase !== startPhase)) { App.save(); App.busy = false; renderView(); return; }
+        if (App.allStar && App.allStar.pending(w)) App.allStar.quick();
         const res = L.simulateDay(w);
         res.forEach(function (r) { L.finalizeGame(w, r, false); });
         L.endDay(w);
@@ -502,7 +505,8 @@
     else if (pb) main = '<div class="game-grid"><div id="sb-box">' + scoreboardHtml(pb) + '</div>' + fieldHtml() + '</div>';
     else main = previewHtml();
     const pbp = pb ? '<div class="pbp" id="pbp">' + pb.log.join('') + '</div>' : '<div class="empty">試合が始まると、ここに実況が流れます</div>';
-    return '<div class="stack">' + headerHtml() + '<div id="pen-main" class="stack">' + main + '</div>' + controlsHtml() +
+    const asHtml = App.allStar && (!pb || pb.finished) ? App.allStar.panelHtml() : '';
+    return '<div class="stack">' + headerHtml() + asHtml + '<div id="pen-main" class="stack">' + main + '</div>' + controlsHtml() +
       '<div class="grid2 wide-l"><section class="panel"><div class="panel-h"><h3>実況</h3>' + finalBoxBtn(pb) + '</div>' + pbp + '</section>' +
       '<section class="panel" id="pen-side">' + sideHtml() + '</section></div></div>';
   };

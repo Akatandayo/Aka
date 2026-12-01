@@ -191,7 +191,7 @@
   /* =========================================================
      観戦画面
      ========================================================= */
-  function seriesTitle() { return SER.n === 1 ? '対戦　' + SER.sa.name + ' vs ' + SER.sb.name : SER.n + '番勝負　' + SER.sa.name + ' vs ' + SER.sb.name; }
+  function seriesTitle() { if (SER.title) return SER.title; return SER.n === 1 ? '対戦　' + SER.sa.name + ' vs ' + SER.sb.name : SER.n + '番勝負　' + SER.sa.name + ' vs ' + SER.sb.name; }
   function stripHtml() {
     const cells = [];
     const max = SER.n === 1 ? 1 : Math.max(SER.n, SER.games.length + (SER.done ? 0 : 1));
@@ -228,7 +228,7 @@
   function onLive(pb) { const s = $('#vs-side'); if (s && App.vpb === pb) s.innerHTML = liveBox(pb); }
   function resultHtml() {
     const winA = SER.win === 'a', winB = SER.win === 'b';
-    const verdict = winA ? 'あなたの勝ち！' : winB ? '相手の勝ち…' : '引き分け';
+    const verdict = SER.special ? (winA ? SER.sa.name + 'の勝ち！' : winB ? SER.sb.name + 'の勝ち！' : '引き分け') : winA ? 'あなたの勝ち！' : winB ? '相手の勝ち…' : '引き分け';
     const m = SER.mvp;
     return '<section class="panel vs-result ' + (winA ? 'win' : winB ? 'lose' : 'draw') + '">' +
       '<div class="vr-head">' + emblem(SER.sa, 'mid') + '<b class="vr-name">' + esc(SER.sa.name) + '</b><span class="vr-score num">' + (SER.n > 1 ? SER.wa + ' - ' + SER.wb : SER.games[0].sa + ' - ' + SER.games[0].sb) + '</span><b class="vr-name">' + esc(SER.sb.name) + '</b>' + emblem(SER.sb, 'mid') + '</div>' +
@@ -250,8 +250,9 @@
     let h = '<section class="panel row" id="vctrl">';
     if (!pb.finished) h += '<button class="btn primary" data-act="vsToggle">' + (pb.playing ? '一時停止' : '再生') + '</button><button class="btn" data-act="vsSkip">試合終了まで</button>';
     else if (!SER.done) h += '<button class="btn primary" data-act="vsNext">第' + (SER.g + 1) + '戦へ</button>';
+    else if (SER.special) h += '<button class="btn primary" data-act="vsBackPen">ペナントに戻る</button>';
     else h += '<button class="btn primary" data-act="vsAgain">もう一度対戦</button><button class="btn" data-act="vsExit">対戦メニューへ</button>';
-    if (!SER.done) h += '<button class="btn small" data-act="vsQuit">対戦をやめる</button>';
+    if (!SER.done && !SER.special) h += '<button class="btn small" data-act="vsQuit">対戦をやめる</button>';
     h += '<div class="seg" style="margin-left:auto">' + sp('slow') + sp('normal') + sp('fast') + sp('turbo') + '</div>';
     h += '<button class="btn small ' + (PS.intro !== false ? 'on' : '') + '" data-act="penIntro">スタメン発表 ' + (PS.intro !== false ? 'ON' : 'OFF') + '</button>';
     if (SER.n > 1 && !SER.done) h += '<button class="btn small ' + (VS.auto ? 'on' : '') + '" data-act="vsAuto" title="試合が終わったら自動で次の試合へ">連続観戦 ' + (VS.auto ? 'ON' : 'OFF') + '</button>';
@@ -260,31 +261,34 @@
   function refreshControls() { const c = $('#vctrl'); if (c) c.outerHTML = App.vsControls(); }
 
   /* ---------------- 進行 ---------------- */
-  function buildSeries() {
-    const sa = snapOf(VS.a), sb = snapOf(VS.b);
+  function buildSeries(o) {
+    o = o || {};
+    const sa = o.sa || snapOf(VS.a), sb = o.sb || snapOf(VS.b);
     if (!sa || !sb) return null;
+    const n = o.n || VS.n, dh = o.dh != null ? o.dh : VS.dh;
     const mA = T.matchTeam(sa, 'a'), mB = T.matchTeam(sb, 'b');
-    const ctx = { players: {}, teams: {}, teamOf: {}, stats: {}, series: VS.n > 1, dh: VS.dh };
+    const ctx = { players: {}, teams: {}, teamOf: {}, stats: {}, series: n > 1, dh: dh };
     Object.assign(ctx.players, mA.players, mB.players);
     Object.assign(ctx.teamOf, mA.teamOf, mB.teamOf);
     ctx.teams[mA.team.id] = mA.team; ctx.teams[mB.team.id] = mB.team;
     ctx.stat = function (p) { const s = ctx.stats[p.id]; return s && s.AB ? DS.fmtAvg(s.H || 0, s.AB) + ' ' + (s.HR || 0) + '本' : '総合' + DS.rankOf(DS.overall(p)); };
     ctx.pstat = function (p) { return p.velo + 'km コ' + DS.rankOf(p.ctrl) + ' ス' + DS.rankOf(p.stam); };
-    return { sa: sa, sb: sb, refA: VS.a, refB: VS.b, A: mA, B: mB, ctx: ctx, n: VS.n, need: Math.floor(VS.n / 2) + 1, dh: VS.dh, g: 0, wa: 0, wb: 0, ties: 0, games: [], done: false };
+    return { sa: sa, sb: sb, refA: VS.a, refB: VS.b, A: mA, B: mB, ctx: ctx, n: n, need: Math.floor(n / 2) + 1, dh: dh, g: 0, wa: 0, wb: 0, ties: 0, games: [], done: false,
+      special: o.special || null, title: o.title || '', maxInn: o.maxInn || 0 };
   }
   function playGame() {
     const g = SER.g;
     const aHome = g % 2 === 1; // 1戦目は相手の本拠地
     const sA = T.side(SER.A, g), sB = T.side(SER.B, g);
     const away = aHome ? sB : sA, home = aHome ? sA : sB;
-    const res = EN.simulateGame({ away: away, home: home, dh: SER.dh, maxInn: SER.n > 1 ? 15 : 12 });
+    const res = EN.simulateGame({ away: away, home: home, dh: SER.dh, maxInn: SER.maxInn || (SER.n > 1 ? 15 : 12) });
     res.away = away.team.id; res.home = home.team.id; res.sides = [away, home];
     res.att = Math.round((21000 + Math.random() * 24000) / 10) * 10;
     if (App.vpb) { App.vpb.dead = true; K.stopTimers(App.vpb); }
     const pb = {
       view: 'versus', ctx: SER.ctx, results: [res], fi: 0, ev: 0, applied: [], box: {}, line: [[], []], hits: [0, 0], errs: [0, 0], log: [],
       playing: true, finished: false, cur: null, phase: 'versus', tag: SER.n > 1 ? '第' + (g + 1) + '戦' : '',
-      title: SER.n > 1 ? SER.n + '番勝負　第' + (g + 1) + '戦' : '対戦　' + SER.sa.name + ' vs ' + SER.sb.name,
+      title: SER.title || (SER.n > 1 ? SER.n + '番勝負　第' + (g + 1) + '戦' : '対戦　' + SER.sa.name + ' vs ' + SER.sb.name),
       timer: null, tick: 0, userSide: aHome ? 1 : 0, colors: [away.team.color, home.team.color], onEnd: gameEnd, onLive: onLive
     };
     App.vpb = pb;
@@ -338,6 +342,7 @@
     SER.done = true;
     SER.win = SER.wa > SER.wb ? 'a' : SER.wb > SER.wa ? 'b' : 't';
     SER.mvp = mvpOf();
+    if (SER.special) { try { if (SER.special.onDone) SER.special.onDone(SER); } catch (e) { /* noop */ } return; }
     const log = readLog();
     log.unshift({
       at: Date.now(), n: SER.n, an: SER.sa.name, bn: SER.sb.name, ra: SER.refA, rb: SER.refB, wa: SER.wa, wb: SER.wb, t: SER.ties, win: SER.win,
@@ -360,6 +365,16 @@
     if (App.vpb) { App.vpb.dead = true; K.stopTimers(App.vpb); }
     App.vpb = null; SER = null;
   }
+  App.vsReset = function () { endMatch(); };
+  // オールスターなど、ペナントから呼ぶ特別な試合
+  App.vsPlaySpecial = function (o) {
+    endMatch();
+    SER = buildSeries(o);
+    if (!SER) return;
+    App.go('versus');
+    playGame();
+  };
+  A.vsBackPen = function () { endMatch(); App.go('pennant'); };
   App.onLeave.versus = function () { const pb = App.vpb; if (pb && !pb.finished) { K.stopTimers(pb); pb.playing = false; } };
   App.after = App.after || {};
   App.after.versus = function () {
