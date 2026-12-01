@@ -11,6 +11,7 @@
   const POSF = { P: 'ピッチャー', C: 'キャッチャー', '1B': 'ファースト', '2B': 'セカンド', '3B': 'サード', SS: 'ショート', LF: 'レフト', CF: 'センター', RF: 'ライト', DH: 'DH' };
   const TRAJ_HR = { 1: 0.55, 2: 0.85, 3: 1.1, 4: 1.35 };
   const TRAJ_GB = { 1: 0.12, 2: 0.04, 3: -0.05, 4: -0.11 };
+  const GAP = { 'レフト線': 'LL', '左中間': 'LC', '右中間': 'RC', 'ライト線': 'RL', 'センターオーバー': 'CF' };
 
   function sn(p) { return DS.surname(p.name); }
   // 高い数値ほど伸びが鈍る（極端な成績を防ぐ）
@@ -574,6 +575,7 @@
       ps.bf++;
       const runner = { p: bat, resp: ps, earned: true };
       let text = '', cls = 'out', rbi = 0, scored = [];
+      let bk = out, bdir = null, binf = false;
       const nameB = sn(bat);
       let isHit = false;
       const pre = basesMask(), preOuts = outs;
@@ -614,6 +616,7 @@
         rbi = scored.length;
         g.H++; g.HR++;
         const where = DS.pick(batSide(bat, pit) === 'L' ? ['ライトスタンド', 'ライトスタンド', 'バックスクリーン', 'センター右', 'レフトスタンド'] : ['レフトスタンド', 'レフトスタンド', 'バックスクリーン', 'センター左', 'ライトスタンド']);
+        bdir = { 'ライトスタンド': 'RF', 'バックスクリーン': 'CF', 'センター右': 'RC', 'センター左': 'LC', 'レフトスタンド': 'LF' }[where];
         const dist = Math.round(110 + bat.power * 0.25 + R() * 25);
         const kind = rbi === 4 ? '満塁ホームラン' : rbi === 1 ? 'ソロホームラン' : rbi + 'ランホームラン';
         text = nameB + '、' + where + 'へ' + kind + '！（推定' + dist + 'm）';
@@ -640,6 +643,7 @@
           }
           bases[0] = runner;
           text = inf ? nameB + '、' + POSF[dir] + 'への内野安打' : nameB + '、' + POSF[dir] + '前ヒット';
+          bdir = dir; binf = inf;
         } else if (out === '2B') {
           const where = DS.pick(['レフト線', '左中間', '右中間', 'ライト線', 'センターオーバー']);
           if (r3) scored.push(r3);
@@ -650,11 +654,13 @@
           }
           bases[1] = runner;
           text = nameB + '、' + where + 'へツーベースヒット';
+          bdir = GAP[where];
         } else {
           const where = DS.pick(['右中間', '左中間', 'ライト線', 'センターオーバー']);
           if (r3) scored.push(r3); if (r2) scored.push(r2); if (r1) scored.push(r1);
           bases[2] = runner;
           text = nameB + '、' + where + 'を破るスリーベース！';
+          bdir = GAP[where];
         }
         rbi = scored.length;
         cls = 'hit';
@@ -666,6 +672,7 @@
         else if (kind === 'LO') pos = R() < 0.5 ? dirFor(bat, pit, 'IF') : dirFor(bat, pit, 'OF');
         else pos = R() < 0.25 ? dirFor(bat, pit, 'IF') : dirFor(bat, pit, 'OF');
         const fielder = fielderAt(ft, pos);
+        bdir = pos;
         // エラー
         let errP = 0.016 * (1 + (55 - ft.flags.errAvg) / 40);
         if (fielder) {
@@ -687,6 +694,7 @@
           runner.earned = false;
           bases[0] = runner;
           text = nameB + '、' + POSF[pos] + 'のエラーで出塁';
+          bk = 'E';
           cls = 'bb';
           g.outVs[pid] = false;
         } else {
@@ -712,6 +720,7 @@
                 if (r2) bases[2] = r2;
               }
               text = nameB + '、' + POSF[pos] + 'ゴロ ダブルプレー';
+              bk = 'DP';
               cls = 'out';
             } else {
               outs++; ps.outs++; add(d, pid, 'OUT', 1);
@@ -749,6 +758,7 @@
                   scored.push(bases[2]); bases[2] = null;
                   add(d, batId, 'SF', 1); add(d, batId, 'AB', -1);
                   text = nameB + '、' + POSF[pos] + 'への犠牲フライ';
+                  bk = 'SF';
                 }
                 if (bases[1] && !bases[2] && R() < 0.35 + runAdv(bases[1])) { bases[2] = bases[1]; bases[1] = null; }
               } else if (kind === 'GO') {
@@ -789,7 +799,7 @@
       // 季節の流れの中での付け足し
       let suffix = '';
       if (runsNow) suffix = '　' + T[0].team.short + ' ' + score[0] + ' - ' + score[1] + ' ' + T[1].team.short;
-      push({ t: 'pa', text: text + suffix, cls: cls, d: d, bat: batId, pit: pid, runs: runsNow, hit: isHit ? 1 : 0, side: bt.si, pre: pre, preOuts: preOuts });
+      push({ t: 'pa', text: text + suffix, cls: cls, d: d, bat: batId, pit: pid, runs: runsNow, hit: isHit ? 1 : 0, side: bt.si, pre: pre, preOuts: preOuts, bk: bk, dir: bdir, inf: binf });
       return out;
     }
 
@@ -879,14 +889,14 @@
         add(d, bat.id, 'SH', 1); add(d, ps.p.id, 'OUT', 1);
         if (bases[1]) { bases[2] = bases[1]; bases[1] = null; }
         if (bases[0]) { bases[1] = bases[0]; bases[0] = null; }
-        push({ t: 'pa', text: sn(bat) + '、送りバント成功', cls: 'out', d: d, bat: bat.id, pit: ps.p.id, side: bt.si });
+        push({ t: 'pa', text: sn(bat) + '、送りバント成功', cls: 'out', d: d, bat: bat.id, pit: ps.p.id, side: bt.si, bk: 'SH', dir: 'P' });
       } else {
         outs++; ps.outs++;
         add(d, bat.id, 'AB', 1); add(d, ps.p.id, 'OUT', 1);
         // 先の走者がアウト、打者は一塁
         if (bases[1]) { bases[1] = bases[0] ? bases[0] : null; bases[0] = { p: bat, resp: ps, earned: true }; }
         else { bases[0] = { p: bat, resp: ps, earned: true }; }
-        push({ t: 'pa', text: sn(bat) + '、バント失敗（走者封殺）' + (chg ? '　好チャージ！' : ''), cls: 'out', d: d, bat: bat.id, pit: ps.p.id, side: bt.si });
+        push({ t: 'pa', text: sn(bat) + '、バント失敗（走者封殺）' + (chg ? '　好チャージ！' : ''), cls: 'out', d: d, bat: bat.id, pit: ps.p.id, side: bt.si, bk: 'SH', dir: 'P' });
       }
       return true;
     }

@@ -14,6 +14,100 @@
   function W() { return App.world; }
   function team(id) { return L.teamById(W(), id); }
   function sn(p) { return DS.surname(p.name); }
+  const FX = G.FX;
+  // 演出の強さ（爆速は最小限）
+  function lvl() { return PS.speed === 'turbo' ? 0 : PS.speed === 'fast' ? 1 : 2; }
+
+  /* ---------- 球場ビュー ---------- */
+  const FP = { P: [120, 132], C: [120, 167], '1B': [150, 124], '2B': [136, 108], SS: [104, 108], '3B': [90, 124], LF: [70, 80], CF: [120, 60], RF: [170, 80], LC: [92, 66], RC: [148, 66], LL: [54, 98], RL: [186, 98] };
+  const HRP = { LF: [34, 42], LC: [66, 22], CF: [120, 10], RC: [174, 22], RF: [206, 42] };
+  const BASES = [[148, 130], [120, 102], [92, 130]];
+  function fieldHtml() {
+    const fielders = ['P', 'C', '1B', '2B', 'SS', '3B', 'LF', 'CF', 'RF'].map(function (k) { return '<circle class="f-man" cx="' + FP[k][0] + '" cy="' + FP[k][1] + '" r="3.2"/>'; }).join('');
+    const bases = BASES.map(function (b, i) { return '<rect class="f-base" x="' + (b[0] - 3.5) + '" y="' + (b[1] - 3.5) + '" width="7" height="7" transform="rotate(45 ' + b[0] + ' ' + b[1] + ')"/><circle class="f-run" id="f-run' + i + '" cx="' + b[0] + '" cy="' + (b[1] - 7) + '" r="5.5"/>'; }).join('');
+    return '<div class="field-box"><svg id="field-svg" viewBox="0 0 240 178" role="img" aria-label="球場">' +
+      '<defs><radialGradient id="g-grass" cx="50%" cy="90%" r="85%"><stop offset="0" stop-color="#3a9a5c"/><stop offset="1" stop-color="#1f6a3d"/></radialGradient></defs>' +
+      '<rect x="0" y="0" width="240" height="178" fill="#07140d"/>' +
+      '<path d="M120,160 L33,73 A123,123 0 0 1 207,73 Z" fill="#6a4a30"/>' +
+      '<path d="M120,160 L37,77 A117,117 0 0 1 203,77 Z" fill="url(#g-grass)"/>' +
+      '<path class="f-stripes" d="M120,160 L37,77 A117,117 0 0 1 203,77 Z"/>' +
+      '<path d="M120,162 L80,122 A57,57 0 0 1 160,122 Z" fill="#b97a4f"/>' +
+      '<polygon points="120,152 142,130 120,108 98,130" fill="#2f8a50"/>' +
+      '<circle cx="120" cy="131" r="5" fill="#b97a4f"/>' +
+      '<line x1="120" y1="160" x2="33" y2="73" class="f-line"/><line x1="120" y1="160" x2="207" y2="73" class="f-line"/>' +
+      '<path d="M33,73 A123,123 0 0 1 207,73" class="f-fence"/>' +
+      '<polygon points="116,158 124,158 124,161 120,164 116,161" fill="#fff"/>' +
+      bases + '<g id="f-men">' + fielders + '</g>' +
+      '<path id="f-trail" class="f-trail" d="M120,158"/>' +
+      '<circle id="f-ball" class="f-ball" cx="120" cy="158" r="0"/>' +
+      '<text id="f-label" class="f-label" x="120" y="150"></text>' +
+      '</svg></div>';
+  }
+  function setBases(mask, color) {
+    for (let i = 0; i < 3; i++) {
+      const c = $('#f-run' + i); if (!c) continue;
+      const on = !!(mask & (1 << i));
+      c.classList.toggle('on', on);
+      if (color) c.style.fill = color;
+    }
+  }
+  function setFielders(color) { const g = $('#f-men'); if (g) g.style.fill = color; }
+  function fieldSync(pb) {
+    if (!pb || !$('#field-svg')) return;
+    const cur = pb.cur || { b: 0, half: 0 };
+    const bat = cur.half || 0;
+    setBases(pb.finished ? 0 : cur.b, pb.colors[bat]);
+    setFielders(pb.colors[1 - bat]);
+  }
+  function targetOf(ev) {
+    if (ev.bk === 'HR') return HRP[ev.dir] || HRP.CF;
+    let p = FP[ev.dir] || FP.CF;
+    const deep = function (q, k) { return [120 + (q[0] - 120) * k, 158 + (q[1] - 158) * k]; };
+    if (ev.bk === '2B' || ev.bk === '3B') p = deep(p, 1.17);
+    else if (ev.bk === '1B' && !ev.inf && ['LF', 'CF', 'RF'].indexOf(ev.dir) >= 0) p = deep(p, 0.82);
+    return p;
+  }
+  function arcOf(ev) {
+    return { HR: 75, FO: 46, SF: 46, '2B': 24, '3B': 28, '1B': ev.inf ? 0 : 10, LO: 6 }[ev.bk] || 0;
+  }
+  function label(text, x, y, cls) {
+    const t = $('#f-label'); if (!t) return;
+    t.textContent = text; t.setAttribute('x', x); t.setAttribute('y', Math.max(14, y - 8));
+    t.setAttribute('class', 'f-label show ' + (cls || ''));
+    void t.getBoundingClientRect();
+  }
+  function animateBall(ev, dur, done) {
+    const ball = $('#f-ball'), trail = $('#f-trail');
+    if (!ball || !trail) { if (done) done(); return; }
+    const s = [120, 156], e = targetOf(ev), h = arcOf(ev);
+    const c = [(s[0] + e[0]) / 2, (s[1] + e[1]) / 2 - h * 1.6];
+    trail.setAttribute('d', 'M' + s + ' Q' + c + ' ' + e);
+    const kind = ev.bk === 'HR' ? 'hr' : ev.hit ? 'hit' : 'out';
+    trail.setAttribute('class', 'f-trail ' + kind);
+    let len = 200;
+    try { len = trail.getTotalLength(); } catch (x) { /* noop */ }
+    trail.style.transition = 'none'; trail.style.strokeDasharray = len; trail.style.strokeDashoffset = len;
+    void trail.getBoundingClientRect();
+    trail.style.transition = 'stroke-dashoffset ' + dur + 'ms linear';
+    trail.style.strokeDashoffset = 0;
+    const t0 = performance.now();
+    $('#f-label') && $('#f-label').setAttribute('class', 'f-label');
+    function frame(now) {
+      const t = Math.min(1, (now - t0) / dur);
+      const x = (1 - t) * (1 - t) * s[0] + 2 * (1 - t) * t * c[0] + t * t * e[0];
+      const y = (1 - t) * (1 - t) * s[1] + 2 * (1 - t) * t * c[1] + t * t * e[1];
+      ball.setAttribute('cx', x.toFixed(1)); ball.setAttribute('cy', y.toFixed(1));
+      ball.setAttribute('r', (2.6 + Math.sin(Math.PI * t) * h / 22).toFixed(2));
+      if (t < 1) requestAnimationFrame(frame);
+      else {
+        const txt = ev.bk === 'HR' ? 'HOME RUN' : ev.bk === 'E' ? 'ERROR' : ev.bk === 'DP' ? 'DOUBLE PLAY' : ev.bk === 'SF' ? 'SAC FLY' : ev.bk === 'SH' ? 'BUNT' : ev.hit ? ({ '1B': 'HIT', '2B': 'TWO BASE', '3B': 'THREE BASE' }[ev.bk] || 'HIT') : 'OUT';
+        label(txt, e[0], e[1], kind);
+        if (ev.bk === 'HR') FX.burst && (function () { const svg = $('#field-svg'); if (!svg) return; const r = svg.getBoundingClientRect(); FX.burst(r.left + e[0] / 240 * r.width, r.top + e[1] / 178 * r.height, ['#ffe27a', '#fff', '#ff6fd8'], 40); })();
+        if (done) done();
+      }
+    }
+    requestAnimationFrame(frame);
+  }
 
   /* ---------- 進行 ---------- */
   function stopTimers() {
@@ -36,6 +130,9 @@
       results: results, fi: fi, ev: 0, applied: [], box: {}, line: [[], []], hits: [0, 0], errs: [0, 0], log: [],
       playing: !!play, finished: false, cur: null, day: w.season.day, phase: w.season.phase, date: L.dateOf(w, w.season.day), timer: null, tick: 0
     };
+    const fr = results[fi];
+    App.pb.userSide = fr.away === ut.id ? 0 : fr.home === ut.id ? 1 : null;
+    App.pb.colors = [team(fr.away).color, team(fr.home).color];
     renderView();
     if (play) schedule(400);
   }
@@ -75,15 +172,16 @@
     if (!pb || pb.finished) return;
     const res = pb.results[pb.fi];
     const ev = res.events[pb.ev++];
+    const prev = pb.cur ? pb.cur.s.slice() : [0, 0];
     applyEvent(pb, ev);
     pb.tick++;
+    let extra = 1;
+    if (App.view === 'pennant') { updateLive(ev); extra = fxForEvent(pb, ev, prev, res); }
     if (pb.ev >= res.events.length) { finishDay(); return; }
-    if (App.view === 'pennant') updateLive(ev);
     if (pb.playing) {
       let ms = SPEED[PS.speed];
       if (ev.t === 'inn') ms *= 0.6;
-      if (ev.cls === 'hr' && PS.speed !== 'turbo') ms *= 1.8;
-      schedule(ms);
+      schedule(ms * extra);
     }
   }
   function completeFeatured(pb) {
@@ -101,11 +199,29 @@
     pb.results.forEach(function (r, i) { L.finalizeGame(w, r, i === pb.fi); });
     pb.applied = [];
     pb.finished = true; pb.playing = false;
+    const phaseBefore = w.season.phase;
     L.endDay(w);
     App.save();
     if (App.view === 'pennant') renderView();
+    let wait = PS.speed === 'turbo' ? 700 : 2400;
+    const ut = App.userTeam();
+    if (App.view === 'pennant' && phaseBefore === 'regular' && w.season.phase === 'series') {
+      const s = w.season.series;
+      wait += 1800;
+      setTimeout(function () {
+        if (s.a === ut.id || s.b === ut.id) { FX.play('fanfare'); FX.confetti(); FX.cutin('優勝決定シリーズ進出!!', { theme: 'rainbow', dur: 1800, sub: team(s.a).short + ' vs ' + team(s.b).short, sound: false }); }
+        else FX.cutin('レギュラーシーズン終了', { theme: 'blue', dur: 1500, sub: '優勝決定シリーズは ' + team(s.a).short + ' vs ' + team(s.b).short });
+      }, 900);
+    }
+    if (App.view === 'pennant' && w.season.phase === 'done' && w.season.series && w.season.series.champ) {
+      const champ = team(w.season.series.champ);
+      setTimeout(function () {
+        if (champ.isUser) { FX.play('fanfare'); FX.fireworks(10); FX.confetti(); FX.bigText('優勝!!', { theme: 'rainbow', dur: 2600, sub: champ.name + ' 日本一！' }); }
+        else FX.cutin(champ.name + ' 優勝', { theme: 'dark', dur: 1600 });
+      }, 1200);
+    }
     if (!noAuto && PS.autoNext && w.season.phase !== 'done' && App.view === 'pennant') {
-      pb.nextTimer = setTimeout(function () { if (App.view === 'pennant') startDay(true); }, PS.speed === 'turbo' ? 700 : 2200);
+      pb.nextTimer = setTimeout(function () { if (App.view === 'pennant') startDay(true); }, wait);
     }
   }
   function skipDays(n, untilPhaseChange) {
@@ -145,7 +261,7 @@
     else sub = 'シーズン終了';
     return '<div class="panel-h" style="margin:0"><h2>' + st.year + '年 ペナントレース</h2><span class="small muted">' + sub + '　' + (st.dh ? 'DHあり' : 'DHなし') + '</span></div>';
   }
-  function scoreboardHtml(pb) {
+  function scoreboardHtml(pb, flashSide) {
     const res = pb.results[pb.fi];
     const aw = team(res.away), hm = team(res.home);
     const cur = pb.cur || { inn: 1, half: 0, outs: 0, b: 0, s: [0, 0], bn: ['', '', ''] };
@@ -160,9 +276,9 @@
       for (let i = 0; i < n; i++) {
         const v = pb.line[si][i];
         const isCur = !pb.finished && cur.inn === i + 1 && cur.half === si;
-        h += '<td class="' + (isCur ? 'cur' : '') + '">' + (v == null ? '' : v) + '</td>';
+        h += '<td class="' + (isCur ? 'cur' : '') + (isCur && flashSide === si ? ' flash' : '') + '">' + (v == null ? '' : v) + '</td>';
       }
-      h += '<td class="tot rhe">' + runs + '</td><td class="tot">' + pb.hits[si] + '</td><td class="tot">' + pb.errs[si] + '</td></tr>';
+      h += '<td class="tot rhe' + (flashSide === si ? ' flash' : '') + '">' + runs + '</td><td class="tot">' + pb.hits[si] + '</td><td class="tot">' + pb.errs[si] + '</td></tr>';
     });
     h += '</table></div>';
     // 状況
@@ -314,11 +430,13 @@
       '<section class="panel"><h3 style="margin-bottom:8px">ベストナイン</h3><div class="tbl-wrap"><table class="tbl">' + aw.best9.map(function (a) { return '<tr class="click' + (team(a.tid).isUser ? ' me' : '') + '" data-act="player" data-id="' + a.pid + '"><td class="l">' + DS.POS[a.pos].n + '</td><td class="l">' + esc(P(a.pid).name) + ' <span class="small muted">' + esc(team(a.tid).short) + '</span></td></tr>'; }).join('') + '</table></div></section></div>';
   }
 
+  App.after = App.after || {};
+  App.after.pennant = function () { if (App.pb) fieldSync(App.pb); };
   App.views.pennant = function () {
     const w = W(), pb = App.pb;
     let main = '';
     if (w.season.phase === 'done') main = seasonDoneHtml();
-    else if (pb) main = '<div id="sb-box">' + scoreboardHtml(pb) + '</div>';
+    else if (pb) main = '<div class="game-grid"><div id="sb-box">' + scoreboardHtml(pb) + '</div>' + fieldHtml() + '</div>';
     else main = previewHtml();
     const pbp = pb ? '<div class="pbp" id="pbp">' + pb.log.join('') + '</div>' : '<div class="empty">試合が始まると、ここに実況が流れます</div>';
     return '<div class="stack">' + headerHtml() + '<div id="pen-main" class="stack">' + main + '</div>' + controlsHtml() +
@@ -327,12 +445,101 @@
   };
   function updateLive(ev) {
     const pb = App.pb;
-    const sb = $('#sb-box'); if (sb) sb.innerHTML = scoreboardHtml(pb);
+    const sb = $('#sb-box'); if (sb) sb.innerHTML = scoreboardHtml(pb, ev.runs ? ev.side : -1);
+    // 球場
+    if ($('#field-svg')) {
+      const batSide = ev.side != null ? ev.side : (pb.cur ? pb.cur.half : 0);
+      if (ev.t === 'inn') { setBases(0, pb.colors[ev.side]); setFielders(pb.colors[1 - ev.side]); const l = $('#f-label'); if (l) l.setAttribute('class', 'f-label'); }
+      else if (ev.t === 'pa' && lvl() > 0 && ev.bk && ['K', 'BB', 'HBP'].indexOf(ev.bk) < 0) {
+        const dur = ev.bk === 'HR' ? (PS.speed === 'slow' ? 1600 : PS.speed === 'fast' ? 650 : 1150) : (PS.speed === 'slow' ? 950 : PS.speed === 'fast' ? 300 : 620);
+        const mask = ev.b;
+        animateBall(ev, dur, function () { setBases(mask, pb.colors[batSide]); });
+      } else {
+        setBases(ev.b, pb.colors[batSide]);
+        if (ev.t === 'pa' && lvl() > 0 && (ev.bk === 'K' || ev.bk === 'BB' || ev.bk === 'HBP')) label(ev.bk === 'K' ? 'STRIKE OUT' : ev.bk === 'BB' ? 'BALL FOUR' : 'DEAD BALL', 120, 150, ev.bk === 'K' ? 'out' : 'hit');
+      }
+    }
     const log = $('#pbp');
     if (log && ev.text) log.insertAdjacentHTML('afterbegin', lineHtml(ev));
     if (log && log.children.length > 220) log.lastElementChild.remove();
     const every = PS.speed === 'turbo' ? 6 : 1;
     if (pb.tick % every === 0 && (PS.tab === 'lead' || PS.tab === 'mine')) { const side = $('#pen-side'); if (side) side.innerHTML = sideHtml(); }
+  }
+
+  /* ---------- 試合演出 ---------- */
+  function fxForEvent(pb, ev, prev, res) {
+    const L2 = lvl();
+    if (!FX) return 1;
+    const us = pb.userSide;
+    const mine = us != null && ev.side === us;
+    const opp = us != null && ev.side != null && ev.side !== us;
+    const w = W();
+    let extra = 1;
+    if (ev.t === 'start' && L2 === 2) { FX.cutin('PLAY BALL!', { theme: 'blue', dur: 1000, sub: team(res.away).name + ' vs ' + team(res.home).name }); extra = 1.6; }
+    if (ev.t === 'pa') {
+      if (ev.bk && ['K', 'BB', 'HBP'].indexOf(ev.bk) < 0 && L2 > 0) FX.play('bat');
+      const bat = w.players[ev.bat];
+      if (ev.bk === 'HR') {
+        extra = L2 === 2 ? 3.2 : L2 === 1 ? 2.4 : 1;
+        if (L2 > 0) {
+          const s = w.season.stats[ev.bat] || {};
+          const kinds = ev.runs === 4 ? '満塁ホームラン' : ev.runs === 1 ? 'ソロ' : ev.runs + 'ラン';
+          setTimeout(function () {
+            FX.play(opp ? 'groan' : 'bigcheer');
+            FX.flash(opp ? '#300' : '#fff', 420); FX.shake(opp ? 1 : 2);
+            if (!opp) FX.fireworks(L2 === 2 ? 5 : 2, mine ? [pb.colors[ev.side], '#fff', '#ffe27a'] : null);
+            FX.bigText('HOME RUN!!', { theme: opp ? 'dark' : 'gold', dur: L2 === 2 ? 1700 : 1000, sub: (bat ? sn(bat) : '') + '　第' + (s.HR || 1) + '号 ' + kinds });
+          }, PS.speed === 'slow' ? 1500 : PS.speed === 'fast' ? 600 : 1050);
+        }
+      } else if (ev.hit) {
+        if (L2 > 0) FX.play(mine || us == null ? 'cheer' : 'tick');
+        if (ev.runs && L2 === 2 && !opp) { FX.cutin('タイムリー!!', { theme: 'orange', dur: 1100, sub: (bat ? sn(bat) : '') + '　' + ev.runs + '点', sound: false }); extra = 1.9; }
+        else if (ev.bk === '3B' && L2 === 2) { FX.cutin('スリーベース!!', { theme: 'green', dur: 900, sound: false }); extra = 1.5; }
+      } else if (ev.bk === 'K') {
+        if (L2 > 0) FX.play('strike');
+        if (L2 === 2 && opp) { FX.stamp('三振!', { theme: 'blue', dur: 800, sound: false }); extra = 1.3; }
+      } else if (ev.bk === 'DP' && L2 === 2 && opp) { FX.cutin('ゲッツー!!', { theme: 'green', dur: 900 }); extra = 1.5; }
+      else if (ev.bk === 'E' && L2 === 2) { FX.play('groan'); }
+    } else if (ev.t === 'sb' && ev.cls === 'run' && mine && L2 === 2) {
+      FX.cutin('盗塁成功!', { theme: 'green', dur: 800 }); extra = 1.4;
+    } else if (ev.t === 'sub' && L2 === 2 && ev.side === us && /投手交代/.test(ev.text)) {
+      FX.cutin('投手交代', { theme: 'blue', dur: 900, sub: ev.text.replace(/^【投手交代】[^：]*：/, ''), pri: 0 }); extra = 1.4;
+    } else if (ev.t === 'sub' && L2 === 2 && ev.side === us && /代打/.test(ev.text)) {
+      FX.cutin('代打！', { theme: 'orange', dur: 900, sub: ev.text.replace(/^【代打】[^：]*：/, ''), pri: 0 }); extra = 1.4;
+    }
+    // 逆転・勝ち越し
+    if (ev.runs && ev.side != null && L2 > 0) {
+      const bs = ev.side;
+      const before = prev[bs] - prev[1 - bs], after = ev.s[bs] - ev.s[1 - bs];
+      if (before <= 0 && after > 0 && !(ev.half === 1 && ev.inn >= 9)) {
+        const word = before < 0 ? '逆転!!' : (prev[0] === 0 && prev[1] === 0) ? '先制!!' : '勝ち越し!!';
+        setTimeout(function () { FX.cutin(word, { theme: opp ? 'dark' : 'red', dur: 1300, pri: 2, sub: team(bs === 0 ? res.away : res.home).name }); }, ev.bk === 'HR' ? 2600 : 900);
+        extra = Math.max(extra, ev.bk === 'HR' ? 4 : 2.6);
+      } else if (before < 0 && after === 0 && L2 === 2) {
+        setTimeout(function () { FX.cutin('同点!!', { theme: opp ? 'dark' : 'orange', dur: 1100, pri: 2 }); }, ev.bk === 'HR' ? 2600 : 900);
+        extra = Math.max(extra, ev.bk === 'HR' ? 4 : 2.2);
+      }
+    }
+    // 試合終了
+    if (ev.t === 'end') {
+      const pas = res.events.filter(function (x) { return x.t === 'pa' || x.t === 'wp'; });
+      const last = pas[pas.length - 1];
+      const walkoff = res.winner === 1 && last && last.half === 1 && last.inn >= 9 && last.runs > 0;
+      const won = us != null && res.winner === us, lost = us != null && res.winner === 1 - us;
+      const t0 = walkoff && L2 > 0 ? 1800 : 300;
+      if (walkoff && L2 > 0) {
+        FX.play(us === 0 ? 'groan' : 'bigcheer'); FX.shake(2);
+        if (us !== 0) FX.fireworks(4);
+        FX.bigText('サヨナラ!!', { theme: us === 0 ? 'dark' : 'rainbow', dur: 1700, sub: (w.players[last.bat] ? sn(w.players[last.bat]) : '') });
+      }
+      setTimeout(function () {
+        if (won) { FX.play('jingle'); FX.confetti({ colors: [pb.colors[us], '#ffffff', '#ffe27a', '#ffb52e'] }); FX.stamp('勝利!!', { theme: 'gold', dur: 1600, sound: false }); }
+        else if (lost) { FX.play('lose'); FX.stamp('敗戦', { theme: 'dark', dur: 1300, sound: false }); }
+        else if (us != null) FX.stamp('引き分け', { theme: 'blue', dur: 1200 });
+        else FX.stamp('GAME SET', { theme: 'red', dur: 1100 });
+      }, t0);
+    }
+    return extra;
   }
 
   /* ---------- アクション ---------- */

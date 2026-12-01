@@ -50,6 +50,7 @@
     const idx = sd.findIndex(function (x) { return x.t.id === t.id; });
     const r = w.season.rec[t.id];
     el.innerHTML = '<span class="tm-dot" style="background:' + esc(t.color) + '"></span><span class="tsn">' + esc(t.short) + '</span> <b>' + r.W + '-' + r.L + (r.T ? '-' + r.T : '') + '</b> <span>' + (idx + 1) + '位</span>' +
+      '<button class="icon-btn sound-btn' + (G.FX && !G.FX.isMuted() ? ' on' : '') + '" data-act="toggleSoundTop" aria-label="効果音の切り替え">' + (G.FX && G.FX.isMuted() ? '音OFF' : '音ON') + '</button>' +
       '<button class="icon-btn" data-act="settings" aria-label="設定">設定</button>';
   }
   function renderTabs() {
@@ -139,7 +140,7 @@
   function bstat(label, val, shown, gain) {
     const r = DS.rankOf(val);
     const g = gain ? (gain > 0 ? '<span class="up">+' + gain + '</span>' : '<span class="dn">' + gain + '</span>') : '';
-    return '<div class="bstat rk-' + r + '"><span class="k">' + label + '</span><span class="v"><span class="rk rk-' + r + '">' + r + '</span> <span style="color:var(--chalk)">' + shown + '</span>' + g + '</span><span></span><div class="bar"><i style="width:' + Math.max(2, Math.min(100, val)) + '%"></i></div></div>';
+    return '<div class="bstat rk-' + r + (gain > 0 ? ' gain-up' : '') + '"><span class="k">' + label + '</span><span class="v"><span class="rk rk-' + r + '">' + r + '</span> <span style="color:var(--chalk)">' + shown + '</span>' + g + '</span><span></span><div class="bar"><i style="width:' + Math.max(2, Math.min(100, val)) + '%"></i></div></div>';
   }
   App.basicsHtml = function (p, gains) {
     gains = gains || {};
@@ -248,7 +249,10 @@
     const msg = L.addToTeam(App.world, userTeam(), el.dataset.id);
     if (msg) { App.toast(msg); return; }
     L.autoArrange(App.world, userTeam());
-    App.save(); App.closeModal(); App.toast('チームに登録し、おまかせでオーダーに反映しました'); App.render();
+    App.save(); App.closeModal(); App.render();
+    const np = App.world.players[el.dataset.id];
+    if (G.FX) { G.FX.play('fanfare'); G.FX.confetti({ n: 90 }); G.FX.cutin('入団!!', { theme: 'gold', dur: 1500, sub: (np ? np.name : '') + '　オーダーにおまかせで反映しました', sound: false }); }
+    else App.toast('チームに登録し、おまかせでオーダーに反映しました');
   };
   A.teamRemove = function (el) {
     const pid = el.dataset.id; const p = App.world.players[pid];
@@ -279,6 +283,7 @@
     App.copyText(code);
   };
   A.settings = function () { App.showSettings(); };
+  A.toggleSoundTop = function () { G.FX.setMuted(!G.FX.isMuted()); if (!G.FX.isMuted()) G.FX.play('coin'); renderTop(); };
 
   /* ---------- 立ち上げ（新規） ---------- */
   const COLORS = ['#ffb52e', '#e4572e', '#5aa9e6', '#7bd389', '#f49cbb', '#c7b4ff', '#f6c90e', '#4ecdc4'];

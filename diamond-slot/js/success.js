@@ -431,34 +431,34 @@
   /* ---------- イベント ---------- */
   const EVENTS = [
     {
-      id: 'secret', title: '先輩の秘密特訓', text: '「今夜、河川敷で特訓するけど来るか？」先輩が声をかけてきた。',
+      id: 'secret', who: '先輩', title: '先輩の秘密特訓', text: '「今夜、河川敷で特訓するけど来るか？」先輩が声をかけてきた。',
       choices: [
         { t: '参加する（体力-15）', f: function (run, m, g) { run.hp = Math.max(0, run.hp - 15); applyPoints(run, focusFor(run), 2 * multiplier(run), g, m); if (R() < 0.35) giveBlue(run, m); } },
         { t: '今日は休む（体力+8）', f: function (run, m) { run.hp = Math.min(100, run.hp + 8); m.push({ t: '体を休めた', c: '' }); } }
       ]
     },
-    { id: 'coach', title: '監督の期待', text: '監督「お前のこと、期待してるぞ」', auto: function (run, m) { if (run.mood < 2) run.mood++; run.eval += 3; m.push({ t: 'やる気が上がった！', c: 'up' }); } },
-    { id: 'scout', title: 'スカウトの視察', text: 'バックネット裏にプロのスカウトの姿が見える…', auto: function (run, m) { const ov = DS.overall(run.p); run.eval += 6 + Math.floor(ov / 10); m.push({ t: 'スカウトの評価が上がった', c: 'up' }); if (ov >= 60 && run.mood < 2) { run.mood++; m.push({ t: 'やる気が上がった！', c: 'up' }); } } },
-    { id: 'rain', title: '雨で練習中止', text: '朝から土砂降り。今日の練習は中止だ。', auto: function (run, m) { run.hp = Math.min(100, run.hp + 20); m.push({ t: '体力が回復した（+20）', c: '' }); } },
-    { id: 'night', title: '夜の自主練', text: '寮の消灯後、こっそり自主練をした。', auto: function (run, m, g) { applyPoints(run, 'tec', 1 * multiplier(run), g, m); run.hp = Math.max(0, run.hp - 5); } },
+    { id: 'coach', who: '監督', title: '監督の期待', text: '監督「お前のこと、期待してるぞ」', auto: function (run, m) { if (run.mood < 2) run.mood++; run.eval += 3; m.push({ t: 'やる気が上がった！', c: 'up' }); } },
+    { id: 'scout', who: 'スカウト', title: 'スカウトの視察', text: 'バックネット裏にプロのスカウトの姿が見える…', auto: function (run, m) { const ov = DS.overall(run.p); run.eval += 6 + Math.floor(ov / 10); m.push({ t: 'スカウトの評価が上がった', c: 'up' }); if (ov >= 60 && run.mood < 2) { run.mood++; m.push({ t: 'やる気が上がった！', c: 'up' }); } } },
+    { id: 'rain', who: 'マネージャー', title: '雨で練習中止', text: '朝から土砂降り。今日の練習は中止だ。', auto: function (run, m) { run.hp = Math.min(100, run.hp + 20); m.push({ t: '体力が回復した（+20）', c: '' }); } },
+    { id: 'night', who: '自分', title: '夜の自主練', text: '寮の消灯後、こっそり自主練をした。', auto: function (run, m, g) { applyPoints(run, 'tec', 1 * multiplier(run), g, m); run.hp = Math.max(0, run.hp - 5); } },
     {
-      id: 'rival', title: 'ライバル出現', text: '他校のエースが「勝負しろ」と挑発してきた！',
+      id: 'rival', who: 'ライバル', title: 'ライバル出現', text: '他校のエースが「勝負しろ」と挑発してきた！',
       choices: [
         { t: '受けて立つ', f: function (run, m) { const win = R() < 0.35 + DS.overall(run.p) / 250; if (win) { m.push({ t: '勝負に勝った！', c: 'up' }); if (run.mood < 2) run.mood++; run.eval += 5; if (R() < 0.6) giveBlue(run, m); } else { m.push({ t: '勝負に負けた…', c: 'red' }); run.mood = Math.max(-2, run.mood - 1); } } },
         { t: '相手にしない', f: function (run, m) { m.push({ t: '無駄な体力は使わない', c: '' }); } }
       ]
     },
-    { id: 'snack', title: 'マネージャーの差し入れ', text: 'マネージャーが手作りのおにぎりを持ってきてくれた！', auto: function (run, m) { run.hp = Math.min(100, run.hp + 15); if (run.mood < 2) run.mood++; m.push({ t: '体力+15・やる気アップ', c: 'up' }); } },
-    { id: 'oversleep', title: '寝坊', text: '目覚ましが鳴らなかった…朝練に遅刻だ。', auto: function (run, m) { run.mood = Math.max(-2, run.mood - 1); m.push({ t: 'やる気が下がった', c: 'red' }); } },
+    { id: 'snack', who: 'マネージャー', title: 'マネージャーの差し入れ', text: 'マネージャーが手作りのおにぎりを持ってきてくれた！', auto: function (run, m) { run.hp = Math.min(100, run.hp + 15); if (run.mood < 2) run.mood++; m.push({ t: '体力+15・やる気アップ', c: 'up' }); } },
+    { id: 'oversleep', who: '自分', title: '寝坊', text: '目覚ましが鳴らなかった…朝練に遅刻だ。', auto: function (run, m) { run.mood = Math.max(-2, run.mood - 1); m.push({ t: 'やる気が下がった', c: 'red' }); } },
     {
-      id: 'pain', title: '体の違和感', text: 'ひじに少し違和感がある…', cond: function (run) { return run.hp < 45; },
+      id: 'pain', who: '自分', title: '体の違和感', text: 'ひじに少し違和感がある…', cond: function (run) { return run.hp < 45; },
       choices: [
         { t: '病院に行く（体力+15）', f: function (run, m) { run.hp = Math.min(100, run.hp + 15); m.push({ t: '大事には至らなかった', c: '' }); } },
         { t: '無理して練習する', f: function (run, m, g) { applyPoints(run, focusFor(run), 2.2 * multiplier(run), g, m); if (R() < 0.4) { run.injured = 1; m.push({ t: 'やはりケガをしてしまった…', c: 'red' }); if (R() < 0.3) giveRed(run, m); } } }
       ]
     },
     {
-      id: 'convert', title: 'コンバートの打診', text: '監督「別のポジションも守れるようにしておけ」', cond: function (run) { return run.p.type === 'B' && run.p.sub.length < 2; },
+      id: 'convert', who: '監督', title: 'コンバートの打診', text: '監督「別のポジションも守れるようにしておけ」', cond: function (run) { return run.p.type === 'B' && run.p.sub.length < 2; },
       auto: function (run, m) {
         const p = run.p;
         const c = DS.FIELD_POS.filter(function (x) { return x !== p.pos && p.sub.indexOf(x) < 0 && x !== 'C'; });
@@ -467,28 +467,28 @@
       }
     },
     {
-      id: 'newpitch', title: '新球種のヒント', text: 'プロ野球中継を見ていて、新しい握りを思いついた。', cond: function (run) { return run.p.type === 'P'; },
+      id: 'newpitch', who: '自分', title: '新球種のヒント', text: 'プロ野球中継を見ていて、新しい握りを思いついた。', cond: function (run) { return run.p.type === 'P'; },
       auto: function (run, m, g) { run.brkG += 60; while (run.brkG >= 100) { run.brkG -= 100; pitchUp(run, m, g); } if (!m.length) m.push({ t: '変化球のコツをつかんだ', c: 'up' }); }
     },
     {
-      id: 'love', title: '恋の予感', text: '帰り道、クラスメイトに呼び止められた。「あの…ちょっといい？」',
+      id: 'love', who: 'クラスメイト', title: '恋の予感', text: '帰り道、クラスメイトに呼び止められた。「あの…ちょっといい？」',
       choices: [
         { t: '話を聞く', f: function (run, m) { if (R() < 0.6) { run.mood = 2; run.flags.love = true; m.push({ t: '付き合うことになった！ やる気が最高潮に！', c: 'up' }); } else { run.mood = Math.max(-2, run.mood - 1); m.push({ t: '…ただの落とし物だった', c: '' }); } } },
         { t: '野球に集中する', f: function (run, m, g) { applyPoints(run, 'spi', 1 * multiplier(run), g, m); m.push({ t: '気持ちを引き締めた', c: '' }); } }
       ]
     },
-    { id: 'hero', title: '地元のヒーロー', text: '商店街に応援のポスターが貼られていた。', cond: function (run) { return run.eval >= 25 && run.p.type === 'B'; }, auto: function (run, m) { const r = DS.addAbility(run.p, 'ninkimono'); if (r.ok) { m.push({ t: '緑特「人気者」を習得！', c: 'green' }); run.gets.push('ninkimono'); } else m.push({ t: '照れくさいけどうれしい', c: '' }); if (run.mood < 2) run.mood++; } },
+    { id: 'hero', who: '商店街の人', title: '地元のヒーロー', text: '商店街に応援のポスターが貼られていた。', cond: function (run) { return run.eval >= 25 && run.p.type === 'B'; }, auto: function (run, m) { const r = DS.addAbility(run.p, 'ninkimono'); if (r.ok) { m.push({ t: '緑特「人気者」を習得！', c: 'green' }); run.gets.push('ninkimono'); } else m.push({ t: '照れくさいけどうれしい', c: '' }); if (run.mood < 2) run.mood++; } },
     {
-      id: 'mystery', title: '謎のコーチ', text: 'グラウンドの隅で、サングラスの男が手招きしている…',
+      id: 'mystery', who: '謎のコーチ', title: '謎のコーチ', text: 'グラウンドの隅で、サングラスの男が手招きしている…',
       choices: [
         { t: '教わってみる', f: function (run, m) { const r = R(); if (r < 0.14) { m.push({ t: '「…筋がいい」', c: '' }); giveGold(run, m); } else if (r < 0.62) giveBlue(run, m); else if (r < 0.74) { m.push({ t: '変なクセを教えられた…', c: 'red' }); giveRed(run, m); } else m.push({ t: '男はいつの間にか消えていた', c: '' }); } },
         { t: '怪しいので帰る', f: function (run, m) { m.push({ t: '君子危うきに近寄らず', c: '' }); } }
       ]
     },
-    { id: 'gym', title: '筋トレ漬けの一日', text: 'ジムにこもって一日中トレーニングした。', auto: function (run, m, g) { applyPoints(run, 'str', 1.6 * multiplier(run), g, m); run.hp = Math.max(0, run.hp - 10); m.push({ t: '体力-10', c: '' }); } },
-    { id: 'mentor', title: '恩師の言葉', text: '中学時代の恩師から手紙が届いた。', cond: function (run) { return run.p.sp.some(function (id) { return ABIL[id].k === 'r'; }); }, auto: function (run, m) { const reds = run.p.sp.filter(function (id) { return ABIL[id].k === 'r'; }); const id = DS.pick(reds); DS.removeAbility(run.p, id); m.push({ t: '赤特「' + ABIL[id].n + '」を克服した！', c: 'up' }); } },
-    { id: 'campnight', title: '合宿の夜', text: '仲間と夜遅くまで野球談義をした。', cond: function (run) { return run.turn > 0 && CAL[run.turn - 1] && CAL[run.turn - 1].camp; }, auto: function (run, m, g) { applyPoints(run, 'spi', 1.5, g, m); run.teamBonus += 3; m.push({ t: 'チームの結束が強まった', c: 'up' }); } },
-    { id: 'team', title: 'チームメイトの成長', text: '同級生たちもめきめき力をつけている。', auto: function (run, m) { run.teamBonus += 4; m.push({ t: 'チーム力が上がった', c: 'up' }); } }
+    { id: 'gym', who: '自分', title: '筋トレ漬けの一日', text: 'ジムにこもって一日中トレーニングした。', auto: function (run, m, g) { applyPoints(run, 'str', 1.6 * multiplier(run), g, m); run.hp = Math.max(0, run.hp - 10); m.push({ t: '体力-10', c: '' }); } },
+    { id: 'mentor', who: '恩師', title: '恩師の言葉', text: '中学時代の恩師から手紙が届いた。', cond: function (run) { return run.p.sp.some(function (id) { return ABIL[id].k === 'r'; }); }, auto: function (run, m) { const reds = run.p.sp.filter(function (id) { return ABIL[id].k === 'r'; }); const id = DS.pick(reds); DS.removeAbility(run.p, id); m.push({ t: '赤特「' + ABIL[id].n + '」を克服した！', c: 'up' }); } },
+    { id: 'campnight', who: 'チームメイト', title: '合宿の夜', text: '仲間と夜遅くまで野球談義をした。', cond: function (run) { return run.turn > 0 && CAL[run.turn - 1] && CAL[run.turn - 1].camp; }, auto: function (run, m, g) { applyPoints(run, 'spi', 1.5, g, m); run.teamBonus += 3; m.push({ t: 'チームの結束が強まった', c: 'up' }); } },
+    { id: 'team', who: 'キャプテン', title: 'チームメイトの成長', text: '同級生たちもめきめき力をつけている。', auto: function (run, m) { run.teamBonus += 4; m.push({ t: 'チーム力が上がった', c: 'up' }); } }
   ];
   function focusFor(run) {
     const p = run.p;
