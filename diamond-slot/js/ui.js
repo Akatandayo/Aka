@@ -44,14 +44,14 @@
   }
   // 4つの部品（文字列）にまとめる。写真と保存チームは読み込みが終わってから
   App.backupParts = function () {
-    const ready = [App.photoReady || Promise.resolve()];
+    const ready = [App.photoReady || Promise.resolve(), (App.songs && App.songs.ready) || Promise.resolve()];
     if (App.teams && !App.teams.loaded) ready.push(App.teams.load());
     return Promise.all(ready).then(function () {
       const pack = App.photo ? App.photo.pack() : {};
       const photos = {};
       Object.keys(pack).sort().forEach(function (k) { photos[k] = pack[k]; });
       const teams = (App.teams ? App.teams.list : []).slice().sort(function (a, b) { return a.id < b.id ? -1 : a.id > b.id ? 1 : 0; });
-      return { w: App.worldJSON(), p: JSON.stringify(photos), t: JSON.stringify(teams), x: JSON.stringify(extras()) };
+      return { w: App.worldJSON(), p: JSON.stringify(photos), t: JSON.stringify(teams), x: JSON.stringify(extras()), a: JSON.stringify(App.songs ? App.songs.all() : {}) };
     });
   };
   App.backupSummary = function () {
@@ -76,6 +76,7 @@
     const jobs = [];
     if (b.photos && typeof b.photos === 'object' && App.photo) jobs.push(App.photo.clear().then(function () { return App.photo.unpack(b.photos); }));
     if (Array.isArray(b.teams) && App.teams) jobs.push(App.teams.replaceAll(b.teams));
+    if (b.audio && typeof b.audio === 'object' && App.songs) jobs.push(App.songs.replaceAll(b.audio));
     return Promise.all(jobs).then(function () {
       if (App.photo) App.photo.gc(w);
       App.go('home');
@@ -85,7 +86,7 @@
   App.actions.saveFileExport = function () {
     App.toast('セーブファイルを作っています…');
     App.backupParts().then(function (x) {
-      const text = '{"kind":"diamond-slot-save","v":1,"at":' + Date.now() + ',"world":' + x.w + ',"photos":' + x.p + ',"teams":' + x.t + ',"extras":' + x.x + '}';
+      const text = '{"kind":"diamond-slot-save","v":1,"at":' + Date.now() + ',"world":' + x.w + ',"photos":' + x.p + ',"teams":' + x.t + ',"extras":' + x.x + ',"audio":' + x.a + '}';
       App.saveFile('diamondslot_' + stamp() + '.json', text);
     });
   };
@@ -98,7 +99,7 @@
       if (!b || b.kind !== 'diamond-slot-save' || !b.world) { App.toast('セーブファイルではないようです（diamondslot_〜.json を選んでください）'); return; }
       const nPh = b.photos && typeof b.photos === 'object' ? Object.keys(b.photos).length : 0, nT = Array.isArray(b.teams) ? b.teams.length : 0;
       App.confirm('セーブファイル（' + esc(b.at ? new Date(b.at).toLocaleString('ja-JP') : '') + '）を読み込み、この端末のデータを置き換えます。写真 ' + nPh + '枚・保存チーム ' + nT + 'チームも入れ替わります。', '読み込む', function () {
-        App.applyBackup({ world: b.world, photos: b.photos, teams: b.teams, extras: b.extras }).then(function () { App.toast('セーブファイルを読み込みました'); }, function () { App.toast('セーブファイルが壊れているため読み込めませんでした'); });
+        App.applyBackup({ world: b.world, photos: b.photos, teams: b.teams, extras: b.extras, audio: b.audio }).then(function () { App.toast('セーブファイルを読み込みました'); }, function () { App.toast('セーブファイルが壊れているため読み込めませんでした'); });
       });
     }, function () { App.toast('ファイルを読めませんでした'); });
   };
@@ -321,11 +322,13 @@
     let tags = '';
     if (team) tags += '　' + esc(team.short);
     if (st.inj[pid] > 0) tags += '　<span class="tag inj">故障 残り' + st.inj[pid] + '日</span>';
+    if (App.songs && App.songs.has(pid)) tags += '　<span class="tag song">♪ ' + ['in', 'ch'].filter(function (k) { return App.songs.get(pid, k); }).map(function (k) { return k === 'in' ? '登場曲' : '応援歌'; }).join('・') + '</span>';
     let acts = '';
     if (inVault) acts += '<button class="btn primary" data-act="vaultAdd" data-id="' + pid + '">チームに登録</button>';
     acts += '<button class="btn" data-act="photoEdit" data-id="' + pid + '">' + (App.photo && App.photo.has(pid) ? '写真を変える' : '写真を設定') + '</button>';
     acts += '<button class="btn" data-act="cardImage" data-id="' + pid + '">カード画像</button>';
     if (inVault || (team && team.isUser)) acts += '<button class="btn" data-act="renamePlayer" data-id="' + pid + '">名前・背番号</button>';
+    if (App.songEditor) acts += '<button class="btn" data-act="songEdit" data-id="' + pid + '">' + (App.songs && App.songs.has(pid) ? '♪ 登場曲・応援歌' : '登場曲・応援歌') + '</button>';
     if (team && team.isUser) acts += '<button class="btn" data-act="teamRemove" data-id="' + pid + '">' + (p.origin === 'success' || p.origin === 'import' ? '名鑑へ移す' : '自由契約にする') + '</button>';
     if (inVault || (team && team.isUser)) acts += '<button class="btn" data-act="exportPlayer" data-id="' + pid + '">選手コード</button>';
     if (inVault) acts += '<button class="btn danger" data-act="vaultDelete" data-id="' + pid + '">削除</button>';
@@ -383,6 +386,7 @@
       App.world.vault = App.world.vault.filter(function (x) { return x !== pid; });
       delete App.world.players[pid];
       if (App.photo) App.photo.remove(pid);
+      if (App.songs) { App.songs.remove(pid, 'in'); App.songs.remove(pid, 'ch'); }
       App.save(); App.toast('削除しました'); App.render();
     });
   };
@@ -430,7 +434,7 @@
       '<section class="hero"><div class="eyebrow">BASEBALL SLOT × PENNANT</div><h1>ダイヤモンドスロット</h1>' +
       '<p>スロットを回して高校3年間を駆け抜け、オリジナル選手を育成。育てた選手でチームを作り、ペナントレースをオートで戦わせよう。</p></section>' +
       '<section class="panel stack"><h3>続きから遊ぶ</h3><p class="small muted" style="margin:0">別の端末で遊んでいたデータがあれば、ここから読み込めます。はじめての人は下の「チームを結成する」へ。</p>' +
-      (G.claude ? '<div class="row"><button class="btn primary" data-act="cloudResume">クラウドセーブから続ける</button><span class="small muted">別の端末でクラウドに保存したデータを読み込みます</span></div>' : '') +
+      '<div class="row"><button class="btn primary" data-act="cloudResume">クラウドセーブから続ける</button><span class="small muted">' + (G.claude ? '別の端末でクラウドに保存したデータを読み込みます' : 'GitHub に保存したデータを、トークンを貼り付けて読み込みます') + '</span></div>' +
       '<div class="row"><label class="btn file-btn">セーブファイルを読み込む<input type="file" accept=".json,application/json" data-change="saveFileImport"></label></div>' +
       '<details class="code-box"><summary>セーブコードを貼り付ける</summary><textarea id="nt-code" aria-label="セーブコード" style="margin-top:8px"></textarea><div class="row" style="margin-top:8px"><button class="btn" data-act="importSave" data-src="nt-code">読み込む</button></div></details></section>' +
       '<section class="panel stack"><h2>チームを結成する</h2>' +
@@ -482,6 +486,7 @@
     const opt = function (key, val, label) { return '<button class="opt' + (w.settings[key] === val ? ' on' : '') + '" data-act="setOpt" data-k="' + key + '" data-v="' + val + '">' + label + '</button>'; };
     App.modal(
       '<div class="stack">' +
+      (App.cloudSettingsHtml ? '<div id="cloud-box">' + App.cloudSettingsHtml() + '</div><div class="sep"></div>' : '') +
       '<div><h3>次のシーズンの設定</h3><p class="small muted" style="margin:4px 0 8px">今のシーズンには影響しません。ライバルの強さ：' + L.LEVEL_NAMES[w.settings.level] + '</p>' +
       '<div class="fld">試合数<div class="opts">' + [30, 60, 90, 143].map(function (n) { return opt('games', n, n + '試合'); }).join('') + '</div></div>' +
       '<div class="fld" style="margin-top:8px">DH制<div class="opts">' + opt('dh', true, 'あり') + opt('dh', false, 'なし') + '</div></div></div>' +
@@ -491,7 +496,7 @@
       '<div class="row"><button class="btn" data-act="teSave">変更する</button><span class="small muted">保存チームや過去の記録の名前はそのままです</span></div></div></div>' +
       '<div class="sep"></div><div><h3>球団ロゴ</h3><p class="small muted" style="margin:4px 0 8px">好きな画像を球団のロゴにできます。スコアボードや順位表、VSカードに表示されます。</p><div class="logo-list">' +
       w.teams.map(function (t) { return '<button class="logo-item" data-act="teamLogo" data-id="' + t.id + '">' + (App.photo && App.photo.has('team:' + t.id) ? '<img src="' + App.photo.url('team:' + t.id) + '" alt="">' : '<span class="logo-ph" style="background:' + esc(t.color) + '">' + esc(t.short.charAt(0)) + '</span>') + '<span>' + esc(t.short) + (t.isUser ? ' <span class="tag succ">自軍</span>' : '') + '</span></button>'; }).join('') + '</div></div>' +
-      (App.cloudSettingsHtml ? '<div class="sep"></div><div id="cloud-box">' + App.cloudSettingsHtml() + '</div>' : '') +
+      (App.songEditor ? '<div class="sep"></div><div><h3>登場曲・応援歌</h3><p class="small muted" style="margin:4px 0 8px">選手データの「登場曲・応援歌」から、選手ごとに曲を設定できます（いま ' + (App.songs ? App.songs.count() : 0) + '曲）。試合中は「じっくり」「ふつう」「はやい」のときに流れます。</p><div class="row"><button class="btn small ' + (App.sub.pen.music !== false ? 'on' : '') + '" data-act="musicToggle">試合で流す ' + (App.sub.pen.music !== false ? 'ON' : 'OFF') + '</button></div></div>' : '') +
       '<div class="sep"></div><div><h3>セーブファイル</h3><p class="small muted" style="margin:4px 0 8px">データはこのブラウザに自動保存されます。セーブファイルには写真・ロゴ・保存チームまで丸ごと入るので、別の端末への引っ越しや控えに使えます。</p>' +
       '<div class="row"><button class="btn primary" data-act="saveFileExport">セーブファイルを保存</button><label class="btn file-btn">セーブファイルを読み込む<input type="file" accept=".json,application/json" data-change="saveFileImport"></label></div></div>' +
       '<div class="sep"></div><details class="code-box"><summary>セーブコード（文字で持ち運ぶ）</summary><p class="small muted" style="margin:8px 0">コピーした文字を貼り付けて読み込めます。写真を含めると長くなります（写真1枚あたり約3〜4万文字）。</p>' +

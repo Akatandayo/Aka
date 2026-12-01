@@ -84,6 +84,10 @@
     if (App.photo && App.photo.has('team:' + team.id)) {
       jobs.push(App.shrinkImage(App.photo.url('team:' + team.id), PHOTO, true).then(function (d) { s.logo = d; }));
     }
+    // 登場曲・応援歌もいっしょに
+    if (App.songs) {
+      s.players.forEach(function (p) { const o = App.songs.ofPlayer(p.id); if (o) { s.songs = s.songs || {}; s.songs[p.id] = o; } });
+    }
     return Promise.all(jobs).then(function () { return s; });
   };
 
@@ -152,6 +156,14 @@
     }
     if (raw.photos && typeof raw.photos === 'object') {
       players.forEach(function (p) { if (App.isPhotoData(raw.photos[p.id])) snap.photos[p.id] = raw.photos[p.id]; });
+    }
+    if (raw.songs && typeof raw.songs === 'object' && App.songs) {
+      players.forEach(function (p) {
+        const o = raw.songs[p.id]; if (!o || typeof o !== 'object') return;
+        const c = {};
+        ['in', 'ch'].forEach(function (k) { const x = App.songs.cleanClip(o[k]); if (x) c[k] = x; });
+        if (Object.keys(c).length) { snap.songs = snap.songs || {}; snap.songs[p.id] = c; }
+      });
     }
     T.normalize(snap);
     return snap;
@@ -222,6 +234,7 @@
       const c = cleanPlayer(p);
       c.id = pre + p.id; c.cond = null;
       c._ph = T.photoUrl(snap, p.id); c._tc = snap.color; c._mark = snap.short.charAt(0); c._team = teamInfo; c._orig = p.id;
+      if (snap.songs && snap.songs[p.id]) c._songs = snap.songs[p.id];
       players[c.id] = c; teamOf[c.id] = tid;
     });
     return {
@@ -286,12 +299,13 @@
   };
 
   /* ---------------- チームコード・チームファイル ---------------- */
-  function exportObj(snap, withPhotos) {
+  function exportObj(snap, withPhotos, withSongs) {
     return {
       kind: 'diamond-slot-team', v: 1, name: snap.name, short: snap.short, color: snap.color, label: snap.label,
       year: snap.year, rec: snap.rec, dh: snap.dh, players: snap.players, lineup: snap.lineup, rotation: snap.rotation,
       closer: snap.closer, bullpen: snap.bullpen, stats: snap.stats || {},
-      photos: withPhotos ? (snap.photos || {}) : {}, logo: withPhotos ? (snap.logo || null) : null
+      photos: withPhotos ? (snap.photos || {}) : {}, logo: withPhotos ? (snap.logo || null) : null,
+      songs: withSongs ? (snap.songs || {}) : {}
     };
   }
   T.exportObj = exportObj;
@@ -316,7 +330,7 @@
     }
     return Promise.resolve('DST0:' + b64(raw));
   };
-  T.toFileText = function (snap) { return JSON.stringify(exportObj(snap, true)); };
+  T.toFileText = function (snap) { return JSON.stringify(exportObj(snap, true, true)); };
   // 文字列の圧縮・展開（クラウドセーブでも使う）。z=1 は deflate、z=0 は圧縮なしの base64
   App.zipText = function (text) {
     const raw = new TextEncoder().encode(text);

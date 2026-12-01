@@ -23,11 +23,12 @@
     dbp = new Promise(function (resolve) {
       try {
         if (!G.indexedDB) { resolve(null); return; }
-        const rq = G.indexedDB.open(DB_NAME, 2);
+        const rq = G.indexedDB.open(DB_NAME, 3);
         rq.onupgradeneeded = function () {
           const db = rq.result;
           if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
           if (!db.objectStoreNames.contains(TEAMS)) db.createObjectStore(TEAMS); // 保存チーム
+          if (!db.objectStoreNames.contains('audio')) db.createObjectStore('audio'); // 登場曲・応援歌
         };
         rq.onsuccess = function () { resolve(rq.result); };
         rq.onerror = function () { resolve(null); };

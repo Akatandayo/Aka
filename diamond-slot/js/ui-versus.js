@@ -254,7 +254,7 @@
     else h += '<button class="btn primary" data-act="vsAgain">もう一度対戦</button><button class="btn" data-act="vsExit">対戦メニューへ</button>';
     if (!SER.done && !SER.special) h += '<button class="btn small" data-act="vsQuit">対戦をやめる</button>';
     h += '<div class="seg" style="margin-left:auto">' + sp('slow') + sp('normal') + sp('fast') + sp('turbo') + '</div>';
-    h += '<button class="btn small ' + (PS.intro !== false ? 'on' : '') + '" data-act="penIntro">スタメン発表 ' + (PS.intro !== false ? 'ON' : 'OFF') + '</button>';
+    h += '<button class="btn small ' + (PS.intro !== false ? 'on' : '') + '" data-act="penIntro">スタメン発表 ' + (PS.intro !== false ? 'ON' : 'OFF') + '</button>' + (App.pitchToggle ? App.pitchToggle() : '');
     if (SER.n > 1 && !SER.done) h += '<button class="btn small ' + (VS.auto ? 'on' : '') + '" data-act="vsAuto" title="試合が終わったら自動で次の試合へ">連続観戦 ' + (VS.auto ? 'ON' : 'OFF') + '</button>';
     return h + '</section>';
   };

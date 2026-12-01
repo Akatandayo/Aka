@@ -184,17 +184,158 @@
     if (ev.text) pb.log.unshift(lineHtml(ev));
     if (pb.log.length > 220) pb.log.length = 220;
   }
+  /* ---------- 1球ごとの表示 ----------
+     試合結果は1打席ずつ決まる。その打席の球数（エンジンの NP）と結果に合うように、
+     ボール・ストライク・ファウルの並びと最後の1球を作って、1球ずつ見せる（成績は変わらない） */
+  const PITCH_MS = { slow: 1050, normal: 560, fast: 190 };
+  try { if (localStorage.getItem('diamondSlot.pitch') === '0') PS.pitch = false; } catch (e) { /* noop */ }
+  function pitchMode() { return PS.pitch !== false && PS.speed !== 'turbo'; }
+  const PITCH_BY_NAME = {};
+  Object.keys(DS.PITCHES).forEach(function (k) { PITCH_BY_NAME[DS.PITCHES[k].n] = k; });
+  function npOf(ev) { for (let i = 0; i < ev.d.length; i++) if (ev.d[i][1] === 'NP') return ev.d[i][2]; return 3; }
+  function pickKind(pit) {
+    const ps = (pit && pit.pitches) || [];
+    if (!ps.length || Math.random() < 0.45) return null; // null = ストレート
+    return DS.wpick(ps, function (x) { return x.lv + 1; }).k;
+  }
+  function kmhOf(pit, k) {
+    const v = (pit && pit.velo) || 140;
+    if (!k) return Math.round(v - DS.ri(0, 4));
+    const P = DS.PITCHES[k];
+    const f = P.slow ? 0.79 : P.dir === 'S2' ? 0.97 : k === 'cutter' ? 0.95 : P.dir === 'R' ? 0.9 : P.dir === 'D' ? 0.89 : 0.91;
+    return Math.round(v * f + DS.ri(-2, 2));
+  }
+  // コース（0〜1がストライクゾーン。横は投手側から見た向き）
+  function spot(type, bat) {
+    const r = Math.random;
+    if (type === 'in') return { x: 0.1 + r() * 0.8, y: 0.1 + r() * 0.8 };
+    if (type === 'edge') { const e = r() < 0.5 ? 0.03 + r() * 0.12 : 0.85 + r() * 0.12; return r() < 0.5 ? { x: e, y: 0.1 + r() * 0.8 } : { x: 0.1 + r() * 0.8, y: e }; }
+    if (type === 'chase') return r() < 0.6 ? { x: 0.2 + r() * 0.6, y: 1.06 + r() * 0.22 } : { x: r() < 0.5 ? -0.08 - r() * 0.2 : 1.08 + r() * 0.2, y: 0.4 + r() * 0.6 };
+    if (type === 'hbp') { const lefty = bat && (bat.bats === 'L'); return { x: lefty ? 1.42 : -0.42, y: 0.2 + r() * 0.5 }; }
+    // ボール
+    const k = r();
+    if (k < 0.35) return { x: 0.1 + r() * 0.8, y: 1.08 + r() * 0.28 };
+    if (k < 0.5) return { x: 0.1 + r() * 0.8, y: -0.08 - r() * 0.2 };
+    return { x: r() < 0.5 ? -0.1 - r() * 0.3 : 1.1 + r() * 0.3, y: 0.05 + r() * 1.0 };
+  }
+  function makePitches(pb, ev) {
+    const pit = PL(pb, ev.pit), bat = PL(pb, ev.bat);
+    const bk = ev.bk, isK = bk === 'K', isBB = bk === 'BB', isHBP = bk === 'HBP';
+    let n = Math.max(1, Math.round(npOf(ev)));
+    if (isK) n = Math.max(n, 3);
+    if (isBB) n = Math.max(n, 4);
+    if (bk === 'SH') n = Math.min(n, 4);
+    let B = isBB ? 3 : 0, S = isK ? 2 : 0, F = 0, extra = n - 1 - B - S;
+    while (extra-- > 0) {
+      const canB = !isBB && B < 3, canS = !isK && S < 2;
+      if (canB && (Math.random() < 0.5 || !canS)) B++; else if (canS) S++; else F++;
+    }
+    const seq = [];
+    for (let i = 0; i < B; i++) seq.push('b');
+    for (let i = 0; i < S; i++) seq.push('s');
+    DS.shuffle(seq);
+    if (F) { // ファウルは2ストライクになってから
+      let second = -1, c = 0;
+      seq.forEach(function (t, i) { if (t === 's' && ++c === 2 && second < 0) second = i; });
+      for (let i = 0; i < F; i++) seq.splice(second + 1 + Math.floor(Math.random() * (seq.length - second)), 0, 'f');
+    }
+    const out = [];
+    let b = 0, st = 0;
+    seq.forEach(function (t) {
+      const k = pickKind(pit);
+      if (t === 'b') { out.push({ r: 'ball', k: k, kmh: kmhOf(pit, k), at: spot('ball', bat), b: b, s: st }); b++; return; }
+      if (t === 'f') { out.push({ r: 'foul', k: k, kmh: kmhOf(pit, k), at: spot(Math.random() < 0.7 ? 'in' : 'chase', bat), b: b, s: st }); return; }
+      const x = Math.random();
+      const rr = x < 0.38 ? 'called' : x < 0.66 ? 'swing' : 'foul';
+      out.push({ r: rr, k: k, kmh: kmhOf(pit, k), at: spot(rr === 'called' ? 'edge' : rr === 'swing' ? (Math.random() < 0.4 ? 'chase' : 'in') : 'in', bat), b: b, s: st });
+      st++;
+    });
+    // 最後の1球（三振は実況に出た球種に合わせる）
+    let fk = pickKind(pit), fkmh = null, fr = 'play';
+    if (isK) {
+      const m = /(\d+)km\/hのストレート/.exec(ev.text || '');
+      if (m) { fk = null; fkmh = Number(m[1]); }
+      else { Object.keys(PITCH_BY_NAME).forEach(function (nm) { if ((ev.text || '').indexOf(nm + 'で') >= 0) fk = PITCH_BY_NAME[nm]; }); }
+      fr = /見逃し三振/.test(ev.text || '') ? 'kl' : 'ks';
+    } else if (isBB) fr = 'bb'; else if (isHBP) fr = 'hbp';
+    out.push({ r: fr, k: fk, kmh: fkmh || kmhOf(pit, fk), at: spot(fr === 'kl' ? 'edge' : fr === 'ks' ? (Math.random() < 0.45 ? 'chase' : 'in') : fr === 'bb' ? 'ball' : fr === 'hbp' ? 'hbp' : 'in', bat), b: b, s: st, last: true });
+    return out;
+  }
+  const PR_LABEL = { ball: 'ボール', called: '見逃し ストライク', swing: '空振り ストライク', foul: 'ファウル', ks: '空振り三振', kl: '見逃し三振', bb: 'フォアボール', hbp: 'デッドボール', play: '打った！' };
+  const PR_CLS = { ball: 'b', called: 's', swing: 's', foul: 'f', ks: 'k', kl: 'k', bb: 'b', hbp: 'h', play: 'p' };
+  function startPA(pb, ev) {
+    pb.pq = makePitches(pb, ev); pb.pi = 0; pb.pz = []; pb.cnt = { b: 0, s: 0 }; pb.fc = 0;
+    pb.lastBat = ev.bat; pb.lastPit = ev.pit;
+    const sb = $('#sb-box'); if (sb) sb.innerHTML = scoreboardHtml(pb);
+    let wait = PITCH_MS[PS.speed] || 560;
+    if (App.music) wait = Math.max(wait, App.music.atBat(pb, ev) || 0); // 登場曲のあいだは待つ
+    if (pb.playing) schedule(wait, pb);
+  }
+  function showPitch(pb, p) {
+    pb.pz.push(p);
+    if (p.last) {
+      const ev = pb.results[pb.fi].events[pb.ev];
+      if (ev) ev._cnt = p.b + '-' + p.s;
+    } else if (p.r === 'ball') pb.cnt.b = Math.min(3, pb.cnt.b + 1);
+    else pb.cnt.s = Math.min(2, pb.cnt.s + 1);
+    if (App.view !== (pb.view || 'pennant')) return;
+    const sb = $('#sb-box'); if (sb) sb.innerHTML = scoreboardHtml(pb);
+    if (FX && !p.last && lvl() > 0) FX.play(p.r === 'foul' ? 'tick' : 'thud');
+    if (!p.last && pb.cnt.b === 3 && pb.cnt.s === 2 && !pb.fc) { pb.fc = 1; label('FULL COUNT', 120, 150, 'hit'); }
+  }
+  function bsoHtml(pb, outs, done) {
+    const c = done ? { b: 0, s: 0 } : (pb.cnt || { b: 0, s: 0 });
+    const row = function (k, n, on, cls) {
+      let h = '<div class="bso-row"><span>' + k + '</span>';
+      for (let i = 0; i < n; i++) h += '<i class="lamp ' + cls + (on > i ? ' on' : '') + '"></i>';
+      return h + '</div>';
+    };
+    return '<div class="bso" aria-label="カウント ' + c.b + 'ボール ' + c.s + 'ストライク ' + outs + 'アウト">' + row('B', 3, c.b, 'b') + row('S', 2, c.s, 's') + row('O', 2, outs, 'o') + '</div>';
+  }
+  function zoneHtml(pb) {
+    const pz = pb.pz || [];
+    let h = '<svg class="zone" viewBox="0 0 80 92" role="img" aria-label="この打席の投球コース">';
+    h += '<rect x="20" y="16" width="40" height="52" class="z-box"/>';
+    h += '<path d="M33.3 16V68M46.7 16V68M20 33.3H60M20 50.7H60" class="z-grid"/>';
+    pz.forEach(function (p, i) {
+      const x = Math.max(4, Math.min(76, 20 + p.at.x * 40)), y = Math.max(4, Math.min(88, 16 + p.at.y * 52));
+      h += '<g class="z-p r-' + PR_CLS[p.r] + (i === pz.length - 1 ? ' now' : '') + '"><circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="6"/><text x="' + x.toFixed(1) + '" y="' + (y + 3).toFixed(1) + '">' + (i + 1) + '</text></g>';
+    });
+    return h + '</svg>';
+  }
+  function pitchLineHtml(pb) {
+    const pz = pb.pz || [];
+    if (!pz.length) return '<div class="pitch-line muted">' + (pb.pq ? 'プレイボール… 1球目を待っています' : '') + '</div>';
+    const p = pz[pz.length - 1];
+    return '<div class="pitch-line"><span class="pn">' + pz.length + '球目</span><span class="kmh">' + p.kmh + '<small>km/h</small></span><span>' + esc(p.k ? DS.PITCHES[p.k].n : 'ストレート') + '</span><b class="pr pr-' + PR_CLS[p.r] + '">' + PR_LABEL[p.r] + '</b>' +
+      (p.last ? '' : '<span class="cnt">' + (pb.cnt.b) + '-' + (pb.cnt.s) + '</span>') + '</div>';
+  }
   function lineHtml(ev) {
     let cls = ev.t === 'inn' ? 'inn' : ev.t === 'sub' ? 'sub' : ev.t === 'end' ? 'end' : ev.t === 'info' ? 'info' : (ev.cls || '');
     if (ev.runs && cls !== 'hr') cls += ' scored';
     if (ev.runs && cls.indexOf('hit') < 0 && cls.indexOf('hr') < 0) cls += ' run';
-    return '<div class="' + cls + '">' + esc(ev.text) + '</div>';
+    return '<div class="' + cls + '">' + esc(ev.text) + (ev._cnt ? '<span class="pc">（カウント' + ev._cnt + '）</span>' : '') + '</div>';
   }
   function tick(pb) {
     pb = pb || App.pb;
     if (!pb || pb.finished || pb.dead) return;
     const res = pb.results[pb.fi];
+    const nx = res.events[pb.ev];
+    if (nx && nx.t === 'pa' && nx.bk && pitchMode() && App.view === (pb.view || 'pennant')) {
+      if (!pb.pq) { startPA(pb, nx); return; }
+      if (pb.pi < pb.pq.length - 1) {
+        if (pb.pi === 0 && App.music) App.music.cheer(pb, nx);
+        showPitch(pb, pb.pq[pb.pi++]);
+        if (pb.playing) schedule(PITCH_MS[PS.speed] || 560, pb);
+        return;
+      }
+      if (pb.pi === 0 && App.music) App.music.cheer(pb, nx);
+      showPitch(pb, pb.pq[pb.pi]);
+    }
+    pb.pq = null;
     const ev = res.events[pb.ev++];
+    if (App.music && ev.t === 'pa') App.music.paEnd(pb);
+    if (App.music && ev.t === 'sub' && ev.d.length && ev.d[0][1] === 'pG') App.music.pitcherIn(pb, ev.d[0][0]);
     const prev = pb.cur ? pb.cur.s.slice() : [0, 0];
     applyEvent(pb, ev);
     pb.tick++;
@@ -209,6 +350,8 @@
   }
   function completeFeatured(pb) {
     const res = pb.results[pb.fi];
+    pb.pq = null;
+    if (App.music) App.music.stop();
     while (pb.ev < res.events.length) applyEvent(pb, res.events[pb.ev++]);
   }
   function finishDay(noAuto) {
@@ -346,9 +489,10 @@
     if (pb.phase === 'series') status = '決定シリーズ ' + status;
     if (pb.tag) status = pb.tag + '　' + status;
     h += '<div class="sb-status"><span class="inn-led">' + status + '</span>' +
-      '<div class="lamps">O' + [0, 1].map(function (i) { return '<i class="lamp o' + (outs > i ? ' on' : '') + '"></i>'; }).join('') + '</div>' +
+      bsoHtml(pb, outs, pb.finished || !pb.pz || !pb.pz.length && !pb.pq) +
       '<div class="diamond" aria-label="走者"><i class="b2' + (b & 2 ? ' on' : '') + '"></i><i class="b3' + (b & 4 ? ' on' : '') + '"></i><i class="b1' + (b & 1 ? ' on' : '') + '"></i><i class="hm"></i></div>' +
-      matchupHtml(pb) + '</div>';
+      (pitchMode() && !pb.finished ? zoneHtml(pb) : '') +
+      matchupHtml(pb) + '</div>' + (pitchMode() && !pb.finished ? pitchLineHtml(pb) : '');
     if (res.att) h += '<div class="small muted" style="margin-top:6px">' + esc(hm.name) + 'の本拠地　観衆 ' + res.att.toLocaleString() + '人</div>';
     return h + '</div>';
   }
@@ -405,6 +549,7 @@
     h += '<div class="seg" style="margin-left:auto">' + sp('slow') + sp('normal') + sp('fast') + sp('turbo') + '</div>';
     h += '<button class="btn small ' + (PS.autoNext ? 'on' : '') + '" data-act="penAuto" title="試合が終わったら自動で次の試合へ">連続観戦 ' + (PS.autoNext ? 'ON' : 'OFF') + '</button>';
     h += '<button class="btn small ' + (PS.intro !== false ? 'on' : '') + '" data-act="penIntro" title="じっくり・ふつうのとき、試合前にスタメンを発表">スタメン発表 ' + (PS.intro !== false ? 'ON' : 'OFF') + '</button>';
+    h += App.pitchToggle();
     return h + '</section>';
   }
   function previewHtml() {
@@ -712,6 +857,13 @@
     const c = $('#pctrl'); if (c) c.outerHTML = controlsHtml();
     const pb = App.pb;
     if (PS.autoNext && pb && pb.finished && W().season.phase !== 'done') startDay(true);
+  };
+  App.pitchToggle = function () { return '<button class="btn small ' + (PS.pitch !== false ? 'on' : '') + '" data-act="penPitch" title="1球ごとにカウントとコースを表示（爆速のときは打席ごと）">1球ずつ ' + (PS.pitch !== false ? 'ON' : 'OFF') + '</button>'; };
+  A.penPitch = function () {
+    PS.pitch = PS.pitch === false;
+    try { localStorage.setItem('diamondSlot.pitch', PS.pitch ? '1' : '0'); } catch (e) { /* noop */ }
+    const c = $('#pctrl'); if (c) c.outerHTML = controlsHtml();
+    const v = $('#vctrl'); if (v && App.vsControls) v.outerHTML = App.vsControls();
   };
   A.penIntro = function () {
     PS.intro = PS.intro === false;

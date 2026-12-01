@@ -123,7 +123,7 @@ h3 { font-size: 15px; }
 .seg button + button { border-left: 1px solid var(--line-2); }
 .seg button.on { background: var(--led-soft); color: var(--led); }
 
-input[type=text], select, textarea {
+input[type=text], input[type=password], input[type=number], select, textarea {
   background: var(--bg); border: 1px solid var(--line-2); border-radius: 8px; padding: 9px 10px; width: 100%; min-width: 0;
 }
 textarea { min-height: 90px; font-family: ui-monospace, monospace; font-size: 12px; word-break: break-all; }
@@ -1047,3 +1047,54 @@ details.code-box[open] > summary { color: var(--chalk); }
 .as-t b { font-family: var(--f-impact); font-size: 20px; }
 .as-t.red { border-color: #e4572e; } .as-t.red b { color: #ff8a6a; }
 .as-t.white { border-color: #9aa9b4; } .as-t.white b { color: #e6edf1; }
+
+/* =========================================================
+   1球ごとの表示
+   ========================================================= */
+.bso { display: grid; gap: 3px; font-family: var(--f-led); font-size: 13px; color: var(--muted); }
+.bso-row { display: flex; align-items: center; gap: 5px; }
+.bso-row span { width: 1em; text-align: center; }
+.lamp.b.on { background: var(--lamp-b); box-shadow: 0 0 8px var(--lamp-b); }
+.lamp.s.on { background: var(--lamp-s); box-shadow: 0 0 8px var(--lamp-s); }
+.zone { width: 64px; height: 74px; flex: none; background: #0a1510; border: 1px solid var(--line); border-radius: 8px; }
+.z-box { fill: rgba(255, 255, 255, .04); stroke: #c9d6cf; stroke-width: 1.2; }
+.z-grid { stroke: rgba(201, 214, 207, .25); stroke-width: .8; fill: none; }
+.z-p circle { stroke: #07120c; stroke-width: 1.2; }
+.z-p text { font-size: 7.5px; font-weight: 900; text-anchor: middle; fill: #07120c; font-family: var(--f-body); }
+.z-p.r-b circle { fill: var(--lamp-b); } .z-p.r-s circle { fill: var(--lamp-s); } .z-p.r-f circle { fill: #ff9f43; }
+.z-p.r-k circle { fill: #ff5a5f; } .z-p.r-h circle { fill: #ff5a5f; } .z-p.r-p circle { fill: #ffffff; }
+.z-p.now circle { stroke: #fff; stroke-width: 1.8; }
+.z-p.now { animation: zpop .35s cubic-bezier(.2, 1.6, .4, 1); transform-box: fill-box; transform-origin: center; }
+@keyframes zpop { 0% { transform: scale(2.2); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+.pitch-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 8px; padding: 6px 10px; border-radius: 9px; background: #0a1510; border: 1px solid var(--line); font-size: 14px; min-height: 2.2em; }
+.pitch-line.muted { color: var(--muted); font-size: 12.5px; }
+.pitch-line .pn { font-family: var(--f-led); color: var(--muted); }
+.pitch-line .kmh { font-family: var(--f-led); color: var(--led); font-size: 18px; }
+.pitch-line .kmh small { font-size: 11px; margin-left: 1px; }
+.pitch-line .pr { font-weight: 900; }
+.pitch-line .pr-b { color: var(--lamp-b); } .pitch-line .pr-s { color: var(--lamp-s); } .pitch-line .pr-f { color: #ff9f43; }
+.pitch-line .pr-k, .pitch-line .pr-h { color: #ff6b6b; } .pitch-line .pr-p { color: #fff; }
+.pitch-line .cnt { margin-left: auto; font-family: var(--f-led); color: var(--chalk); font-size: 16px; }
+.pbp .pc { color: var(--muted); font-size: 11.5px; margin-left: 4px; }
+@media (prefers-reduced-motion: reduce) { .z-p.now { animation: none; } }
+
+/* =========================================================
+   登場曲・応援歌
+   ========================================================= */
+.tag.song { background: rgba(160, 124, 255, .18); color: #cdbdff; }
+.song-ed { gap: 12px; }
+.song-slot { display: grid; gap: 8px; padding: 12px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); }
+.ss-head { display: grid; gap: 2px; }
+.ss-head b { font-size: 16px; }
+.ss-cur { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ss-note { color: var(--purple); font-size: 18px; }
+.ss-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 100%; }
+.trim { display: grid; gap: 10px; padding: 12px; border-radius: 12px; border: 1px solid var(--led); background: rgba(255, 181, 46, .05); }
+.tr-head { display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline; }
+.tr-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+#tr-wave { width: 100%; height: 84px; border-radius: 8px; display: block; }
+.trim input[type=range] { width: 100%; accent-color: var(--led); }
+
+.gh-steps { margin: 0 0 10px; padding-left: 1.3em; display: grid; gap: 4px; line-height: 1.6; }
+.gh-steps a { color: var(--led); }
+.gh-token { flex: 1 1 220px; min-width: 0; font-family: ui-monospace, monospace; }

@@ -28,6 +28,7 @@
     return ac;
   }
   FX.isMuted = function () { return muted; };
+  FX.audio = function () { return ctx(); }; // 登場曲・応援歌も同じ音の出口を使う（消音中は null）
   FX.setMuted = function (m) {
     muted = !!m;
     try { localStorage.setItem('diamondSlot.mute', muted ? '1' : '0'); } catch (e) { /* noop */ }
