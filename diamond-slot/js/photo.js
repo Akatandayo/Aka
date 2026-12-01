@@ -85,12 +85,25 @@
     });
   }
 
-  // 保存チームなど、写真以外の保存にも使う小さなKV（IndexedDBが無ければこのページを開いている間だけ）
+  // 保存チームなど、写真以外の保存にも使う小さなKV
+  // IndexedDB が使えない環境（ファイルを直接開いたときの一部ブラウザなど）では localStorage、それも無理ならメモリ
   const memKV = {};
+  let kvMode = null; // 'ls' | 'mem'
+  function kvKey(store) { return 'diamondSlot.kv.' + store; }
+  function kvLoad(store) {
+    if (memKV[store]) return memKV[store];
+    memKV[store] = {};
+    try { const o = JSON.parse(localStorage.getItem(kvKey(store)) || '{}'); if (o && typeof o === 'object') memKV[store] = o; kvMode = 'ls'; } catch (e) { kvMode = 'mem'; }
+    return memKV[store];
+  }
+  function kvSave(store) {
+    if (kvMode === 'mem') return false;
+    try { localStorage.setItem(kvKey(store), JSON.stringify(memKV[store] || {})); return true; } catch (e) { return false; }
+  }
   App.kv = {
     all: function (store) {
       return openDB().then(function (db) {
-        if (!db) return Object.keys(memKV[store] || {}).map(function (k) { return { k: k, v: memKV[store][k] }; });
+        if (!db) { const m = kvLoad(store); return Object.keys(m).map(function (k) { return { k: k, v: m[k] }; }); }
         return new Promise(function (resolve) {
           const out = [];
           try {
@@ -105,17 +118,24 @@
     },
     put: function (store, key, val) {
       return openDB().then(function (db) {
-        if (!db) { (memKV[store] = memKV[store] || {})[key] = val; return true; }
+        if (!db) {
+          const m = kvLoad(store), prev = m[key];
+          m[key] = val;
+          if (kvSave(store)) return true;
+          if (kvMode === 'mem') return true; // このページを開いている間だけ
+          if (prev === undefined) delete m[key]; else m[key] = prev; // 容量オーバー
+          return false;
+        }
         return idb(function (st) { st.put(val, key); }, store);
       });
     },
     del: function (store, key) {
       return openDB().then(function (db) {
-        if (!db) { if (memKV[store]) delete memKV[store][key]; return true; }
+        if (!db) { const m = kvLoad(store); delete m[key]; kvSave(store); return true; }
         return idb(function (st) { st.delete(key); }, store);
       });
     },
-    persistent: function () { return openDB().then(function (db) { return !!db; }); }
+    persistent: function () { return openDB().then(function (db) { if (db) return true; kvLoad('teams'); return kvMode === 'ls'; }); }
   };
   // 画像を小さくする（保存チーム・共有用）。透過を残すときは keepAlpha
   App.shrinkImage = function (src, size, keepAlpha) {
