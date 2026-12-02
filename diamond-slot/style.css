@@ -1098,3 +1098,13 @@ details.code-box[open] > summary { color: var(--chalk); }
 .gh-steps { margin: 0 0 10px; padding-left: 1.3em; display: grid; gap: 4px; line-height: 1.6; }
 .gh-steps a { color: var(--led); }
 .gh-token { flex: 1 1 220px; min-width: 0; font-family: ui-monospace, monospace; }
+
+/* =========================================================
+   対戦リンク（リンクから届いたチーム）
+   ========================================================= */
+.lk-card { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--r); background: var(--board-2); border: 1px solid var(--line); border-left: 5px solid var(--tc, var(--led)); }
+.lk-card > div { flex: 1; min-width: 0; }
+.lk-card b { font-size: 17px; overflow-wrap: anywhere; }
+.lk-stars { display: flex; flex-wrap: wrap; gap: 6px; }
+.lk-star { font-size: 13px; padding: 4px 9px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); white-space: nowrap; }
+#link-area { min-height: 76px; font-size: 12px; word-break: break-all; }

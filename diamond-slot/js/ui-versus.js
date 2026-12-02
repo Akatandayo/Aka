@@ -492,7 +492,8 @@
       '<div class="fld">チームコード<div class="opts" id="code-mode"><button class="opt on" data-act="vsCodeMode" data-v="1">写真・ロゴつき（' + nph + '枚）</button><button class="opt" data-act="vsCodeMode" data-v="0">写真なし（短い）</button></div></div>' +
       '<textarea id="copy-area" readonly aria-label="チームコード"></textarea><div class="small muted" id="code-len"></div>' +
       '<div class="row"><button class="btn primary" data-act="vsCopyCode">コードをコピー</button><button class="btn" data-act="vsSaveFile">チームファイルを保存（.json）</button></div>' +
-      '<p class="small muted" style="margin:0">受け取った人は「対戦 → 保存チーム → コード・ファイルから追加」で読み込めます。写真とロゴもそのまま相手の画面に出ます。</p></div>',
+      '<p class="small muted" style="margin:0">受け取った人は「対戦 → 保存チーム → コード・ファイルから追加」で読み込めます。写真とロゴもそのまま相手の画面に出ます。</p>' +
+      (App.vsLinkHtml ? App.vsLinkHtml(shareSnap) : '') + '</div>',
     { title: esc(shareSnap.label || shareSnap.name) + 'を共有' });
     makeCode(true);
   };

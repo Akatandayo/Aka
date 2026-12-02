@@ -115,6 +115,12 @@
     return buf;
   }
   let cur = null;
+  // 場内アナウンスの間だけ曲を小さくするための共通の音量つまみ
+  let duckG = null;
+  function outNode(ac) {
+    if (!duckG || duckG.context !== ac) { duckG = ac.createGain(); duckG.gain.value = 1; duckG.connect(ac.destination); }
+    return duckG;
+  }
   function stop(fade) {
     const ac = audio();
     if (!cur || !ac) { cur = null; return; }
@@ -134,7 +140,7 @@
     src.buffer = buf; src.loop = !!o.loop;
     const t = ac.currentTime, vol = o.vol || 0.85;
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + (o.fadeIn || 0.2));
-    src.connect(g); g.connect(ac.destination);
+    src.connect(g); g.connect(outNode(ac));
     if (o.offset != null) src.start(t, o.offset, o.dur ? o.dur + 0.1 : undefined); else src.start(t);
     if (o.dur) {
       g.gain.setValueAtTime(vol, t + Math.max(0.3, o.dur - 0.6));
@@ -180,7 +186,12 @@
       if (clip) play(bufferOf(clip, keyOf(p, 'in')), { dur: Math.min(clip.len, (CAP[App.sub.pen.speed] || 4) + 1), vol: 0.9, kind: 'in' });
     },
     stop: function () { stop(0.3); },
-    preview: function (clip) { play(bufferOf(clip, null), { dur: clip.len, vol: 0.9, kind: 'pv' }); }
+    preview: function (clip) { play(bufferOf(clip, null), { dur: clip.len, vol: 0.9, kind: 'pv' }); },
+    // 読み上げのあいだは曲を小さく（on=true）、終わったら戻す
+    duck: function (on) {
+      const ac = audio(); if (!ac || !duckG) return;
+      try { const t = ac.currentTime; duckG.gain.cancelScheduledValues(t); duckG.gain.setTargetAtTime(on ? 0.25 : 1, t, on ? 0.06 : 0.25); } catch (e) { /* noop */ }
+    }
   };
   // 画面を移ったら止める
   const go0 = App.go;

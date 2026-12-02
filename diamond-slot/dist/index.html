@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ダイヤモンドスロット 単独HTML版（tools/build_single.py で生成） -->
+<!-- ダイヤモンドスロット 単独HTML版 2026.12.02（tools/build_single.py で生成。GitHub Pages では index.html の名前で置く） -->
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
@@ -8,6 +8,7 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="description" content="スロットで選手を育成し、オリジナル選手のチームでペナントレースをオート観戦する野球ゲーム">
 <meta name="theme-color" content="#10241b">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2310241b'/%3E%3Cpath d='M32 9 55 32 32 55 9 32Z' fill='none' stroke='%23ffb52e' stroke-width='5'/%3E%3Ccircle cx='32' cy='32' r='9' fill='%23edf3ea'/%3E%3Cpath d='M26 27q3 5 0 10M38 27q-3 5 0 10' fill='none' stroke='%23ff5a5f' stroke-width='2'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=DotGothic16&family=Zen+Kaku+Gothic+New:wght@400;500;700;900&display=swap">
@@ -1113,9 +1114,176 @@ details.code-box[open] > summary { color: var(--chalk); }
 .gh-steps a { color: var(--led); }
 .gh-token { flex: 1 1 220px; min-width: 0; font-family: ui-monospace, monospace; }
 
+/* =========================================================
+   対戦リンク（リンクから届いたチーム）
+   ========================================================= */
+.lk-card { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--r); background: var(--board-2); border: 1px solid var(--line); border-left: 5px solid var(--tc, var(--led)); }
+.lk-card > div { flex: 1; min-width: 0; }
+.lk-card b { font-size: 17px; overflow-wrap: anywhere; }
+.lk-stars { display: flex; flex-wrap: wrap; gap: 6px; }
+.lk-star { font-size: 13px; padding: 4px 9px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); white-space: nowrap; }
+#link-area { min-height: 76px; font-size: 12px; word-break: break-all; }
+
 </style>
 </head>
 <body>
+<script>
+/* 見張り役：読み込み中や遊んでいる途中のエラーを画面で知らせ、データを救い出せるようにする。
+   ほかのファイルが読めなかったときも動くよう、ここに直接書いている */
+(function (G) {
+  'use strict';
+  var D = document, list = [], booted = false, seen = {}, SAVE = 'diamondSlot.save.v1', styled = false;
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function msgOf(e) {
+    if (e == null) return '不明なエラー';
+    if (typeof e === 'string') return e;
+    return e.name && e.message ? e.name + ': ' + e.message : (e.message || String(e));
+  }
+  function rec(e, where) {
+    var r = { msg: msgOf(e), stack: e && e.stack ? String(e.stack).split('\n').slice(0, 10).join('\n') : '', where: where || '', at: new Date().toLocaleTimeString('ja-JP') };
+    list.push(r); if (list.length > 30) list.shift();
+    return r;
+  }
+  function info() {
+    var A = G.App;
+    return 'バージョン: ' + ((A && A.VERSION) || '-') + '\n画面: ' + ((A && A.view) || '-') + '\nURL: ' + String(location.href).split('#')[0] + '\nブラウザ: ' + navigator.userAgent;
+  }
+  function detailText() {
+    return list.map(function (r) { return '[' + r.at + '] ' + (r.where ? r.where + '  ' : '') + r.msg + (r.stack ? '\n' + r.stack : ''); }).join('\n\n') + '\n\n' + info();
+  }
+  function css() {
+    if (styled) return; styled = true;
+    var s = D.createElement('style');
+    s.textContent = '#dsg-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--tabbar-h,62px) + 18px + env(safe-area-inset-bottom,0px));z-index:95;width:min(560px,calc(100vw - 24px));box-sizing:border-box;background:#2b1014;color:#fff;border:1px solid #ff6b6b;border-radius:12px;padding:10px 12px;font:14px/1.5 system-ui,-apple-system,"Hiragino Sans","Yu Gothic",sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.55);display:flex;flex-wrap:wrap;gap:8px;align-items:center}' +
+      '#dsg-bar .m{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}' +
+      '.dsg-b{-webkit-appearance:none;appearance:none;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.08);color:#fff;border-radius:9px;padding:8px 13px;font:inherit;cursor:pointer}' +
+      '.dsg-b.p{background:#ffb52e;border-color:#ffb52e;color:#1b1206;font-weight:700}.dsg-b.d{border-color:#ff6b6b;color:#ffb4b4}' +
+      '#dsg-ov{position:fixed;inset:0;z-index:96;background:rgba(5,12,9,.94);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:max(24px,env(safe-area-inset-top,0px)) 16px 40px;box-sizing:border-box;font:15px/1.65 system-ui,-apple-system,"Hiragino Sans","Yu Gothic",sans-serif;color:#edf3ea}' +
+      '#dsg-ov .box{width:min(640px,100%);box-sizing:border-box;background:#10241b;border:1px solid #3a604e;border-radius:14px;padding:20px;box-shadow:0 20px 60px rgba(0,0,0,.6)}' +
+      '#dsg-ov h2{margin:0 0 10px;font-size:20px;line-height:1.35;color:#ffb52e}#dsg-ov p{margin:0 0 12px}#dsg-ov ol{margin:0 0 12px;padding-left:1.4em}' +
+      '#dsg-ov .msg{background:#0b1812;border:1px solid #2a4a3b;border-radius:10px;padding:10px 12px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 12px;color:#ffb4b4}' +
+      '#dsg-ov .row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}' +
+      '#dsg-ov textarea{display:block;width:100%;min-height:150px;box-sizing:border-box;background:#0b1812;color:#edf3ea;border:1px solid #2a4a3b;border-radius:10px;padding:10px;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;margin-top:8px}' +
+      '#dsg-ov details{margin-top:14px;border-top:1px solid #2a4a3b;padding-top:10px}#dsg-ov summary{cursor:pointer;color:#94ad9f}' +
+      '#dsg-ov .note{font-size:13px;color:#94ad9f}';
+    (D.head || D.documentElement).appendChild(s);
+  }
+  function btn(act, label, cls) { return '<button type="button" class="dsg-b' + (cls ? ' ' + cls : '') + '" data-dsg="' + act + '">' + label + '</button>'; }
+  function hasSave() { try { return !!localStorage.getItem(SAVE); } catch (e) { return false; } }
+  function overlay(html, fatal) {
+    css();
+    var o = D.getElementById('dsg-ov');
+    if (!o) { o = D.createElement('div'); o.id = 'dsg-ov'; o.setAttribute('role', 'alertdialog'); o.setAttribute('aria-modal', 'true'); (D.body || D.documentElement).appendChild(o); }
+    o.setAttribute('data-fatal', fatal ? '1' : '');
+    o.innerHTML = '<div class="box">' + html + '</div>';
+    return o;
+  }
+  function bar(r) {
+    if (!D.body) return;
+    css();
+    var el = D.getElementById('dsg-bar');
+    if (!el) { el = D.createElement('div'); el.id = 'dsg-bar'; el.setAttribute('role', 'alert'); D.body.appendChild(el); }
+    el.innerHTML = '<span class="m">エラーが起きました：' + esc(r.msg.slice(0, 140)) + '</span>' + btn('details', 'くわしく') + btn('reload', '再読み込み', 'p') + btn('close', '閉じる');
+  }
+  function stamp() { var d = new Date(), z = function (n) { return (n < 10 ? '0' : '') + n; }; return d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + '-' + z(d.getHours()) + z(d.getMinutes()); }
+  function download(name, text, type) {
+    try {
+      var url = URL.createObjectURL(new Blob([text], { type: type }));
+      var a = D.createElement('a'); a.href = url; a.download = name; a.style.display = 'none';
+      D.body.appendChild(a); a.click(); D.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+    } catch (e) { /* 下の文字から写せる */ }
+  }
+  // セーブデータを取り出す（写真・保存チーム・曲はこの端末に残るので、ここでは試合のデータだけ）
+  function rescue() {
+    var raw = null;
+    try { raw = localStorage.getItem(SAVE); } catch (e) { /* noop */ }
+    if (!raw) { G.alert('この端末にセーブデータは見つかりませんでした。'); return; }
+    var ok = true;
+    try { JSON.parse(raw); } catch (e) { ok = false; }
+    var text = ok ? '{"kind":"diamond-slot-save","v":1,"at":' + Date.now() + ',"world":' + raw + ',"extras":{}}' : raw;
+    download(ok ? 'diamondslot_rescue_' + stamp() + '.json' : 'diamondslot_raw_' + stamp() + '.txt', text, ok ? 'application/json' : 'text/plain');
+    var box = D.getElementById('dsg-rescue');
+    if (box) box.innerHTML = '<p class="note">' + (ok ? 'セーブファイルを保存しました。直ったあとに「設定 → セーブファイルを読み込む」で戻せます。' : 'データの一部が壊れているため、そのままの文字で保存しました。') + 'ダウンロードされないときは、下の文字を全部コピーしてメモなどに残してください' + (ok ? '（「セーブコードを読み込む」に貼り付けても戻せます）' : '') + '。</p><textarea readonly id="dsg-rescue-t">' + esc(text) + '</textarea>';
+  }
+  function copy(id) {
+    var t = D.getElementById(id); if (!t) return;
+    t.focus(); t.select();
+    var done = function () { G.alert('コピーしました'); };
+    try { if (navigator.clipboard && G.isSecureContext) { navigator.clipboard.writeText(t.value).then(done, function () { try { D.execCommand('copy'); done(); } catch (e) { /* 選択済み */ } }); return; } } catch (e) { /* noop */ }
+    try { D.execCommand('copy'); done(); } catch (e) { /* 選択済みなので手でコピーできる */ }
+  }
+  function details() {
+    overlay('<h2>エラーのくわしい情報</h2><p>画面を再読み込みすると直ることがあります。何度も起きるときは、下の内容をコピーして伝えてください。原因を探す手がかりになります。</p>' +
+      '<textarea readonly id="dsg-detail">' + esc(detailText()) + '</textarea>' +
+      '<div class="row">' + btn('copy', 'コピー') + btn('save', 'セーブファイルを保存') + btn('reload', '再読み込み', 'p') + btn('dismiss', '閉じる') + '</div><div id="dsg-rescue"></div>');
+  }
+  function hintOf(r) {
+    if (r.msg.indexOf('NOFILES') >= 0) return '<p>ゲームの部品（<b>js フォルダ</b>と <b>style.css</b>）が読み込めませんでした。</p><ol><li>1つのファイルだけで動く版（index.html だけで遊べる単独HTML版）を使う</li><li>または、index.html と同じ場所に js フォルダと style.css をフォルダごと置く</li></ol>';
+    if (/SyntaxError/.test(r.msg)) return '<p>このブラウザでは、ゲームのプログラムを読めませんでした。ブラウザ（Chrome・Safari・Edge など）を新しくしてから、もう一度開いてください。</p>';
+    if (/Quota|SecurityError|localStorage|storage/i.test(r.msg)) return '<p>このブラウザでは、データを保存できない設定になっているようです（プライベートモードや、アプリの中のブラウザなど）。ふつうのブラウザで開き直してください。</p>';
+    return '<p>データの読み込みか、ゲームのプログラムで問題が起きました。まず「もう一度読み込む」を試してください。直らないときは「表示を戻して読み込む」を、それでもだめならセーブデータを書き出してから「データを消して最初から」を使ってください。</p>';
+  }
+  function fatal(e) {
+    var r = rec(e, '起動');
+    var nofiles = r.msg.indexOf('NOFILES') >= 0;
+    overlay('<h2>ゲームを始められませんでした</h2>' + hintOf(r) +
+      (nofiles ? '' : '<div class="msg">' + esc(r.msg) + '</div>') +
+      '<div class="row">' + btn('reload', 'もう一度読み込む', 'p') + (hasSave() ? btn('rescue', 'セーブデータを書き出す') : '') + (nofiles ? '' : btn('safe', '表示を戻して読み込む')) + '</div><div id="dsg-rescue"></div>' +
+      '<details><summary>くわしい情報（コピーして伝えてください）</summary><textarea readonly id="dsg-detail">' + esc(detailText()) + '</textarea><div class="row">' + btn('copy', 'コピー') + '</div></details>' +
+      (hasSave() && !nofiles ? '<details><summary>最後の手段：データを消して最初から</summary><p class="note" style="margin-top:8px">この端末の試合データ（チーム・選手・成績）を消して、最初の画面に戻ります。先に「セーブデータを書き出す」で控えを取っておくと、あとで戻せます。</p>' + btn('reset', 'データを消して最初から', 'd') + '</details>' : ''), true);
+  }
+  function act(a) {
+    var A = G.App;
+    if (a === 'reload') { G.location.reload(); return; }
+    if (a === 'close') { var b = D.getElementById('dsg-bar'); if (b) b.parentNode.removeChild(b); return; }
+    if (a === 'dismiss') { var o = D.getElementById('dsg-ov'); if (o && !o.getAttribute('data-fatal')) o.parentNode.removeChild(o); return; }
+    if (a === 'details') { details(); return; }
+    if (a === 'copy') { copy('dsg-detail'); return; }
+    if (a === 'save') { if (booted && A && A.actions && A.actions.saveFileExport) { try { A.actions.saveFileExport(); return; } catch (e) { /* 下で救出 */ } } rescue(); return; }
+    if (a === 'rescue') { rescue(); return; }
+    if (a === 'safe') { try { localStorage.removeItem('diamondSlot.view'); sessionStorage.setItem('diamondSlot.safe', '1'); } catch (e) { /* noop */ } G.location.reload(); return; }
+    if (a === 'reset') {
+      if (!G.confirm('この端末の試合データを消して、最初からにします。よろしいですか？')) return;
+      try { localStorage.removeItem(SAVE); localStorage.removeItem('diamondSlot.view'); } catch (e) { /* noop */ }
+      G.location.reload();
+    }
+  }
+  function report(e, where) {
+    var r = rec(e, where);
+    if (!booted) return r;
+    var now = Date.now();
+    if (seen[r.msg] && now - seen[r.msg] < 60000) return r;
+    seen[r.msg] = now;
+    bar(r);
+    return r;
+  }
+  D.addEventListener('click', function (e) {
+    var t = e.target, b = t && t.closest ? t.closest('[data-dsg]') : null;
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    act(b.getAttribute('data-dsg'));
+  }, true);
+  G.addEventListener('error', function (ev) {
+    var f = ev.filename || '';
+    if (/^(chrome|moz|safari|safari-web)-extension:|^webkit-masked-url:/.test(f)) return; // 拡張機能のエラーは無視
+    if (!ev.error && (ev.message === 'Script error.' || /ResizeObserver loop/.test(ev.message || ''))) return;
+    report(ev.error || ev.message, f ? f.split('/').pop() + ':' + (ev.lineno || 0) : '');
+  });
+  G.addEventListener('unhandledrejection', function (ev) {
+    var r = ev.reason;
+    // プログラムの不具合だけを知らせる（通信の失敗や再生の取り消しは各画面で扱う）
+    if (r && /^(TypeError|ReferenceError|RangeError|SyntaxError)$/.test(r.name || '') && r.stack) report(r, 'promise');
+    else rec(r, 'promise');
+  });
+  G.DSGuard = {
+    errors: list, report: report, fatal: fatal, details: details,
+    ready: function () { booted = true; if (list.length) bar(list[0]); },
+    safe: function () { try { var s = sessionStorage.getItem('diamondSlot.safe') === '1'; sessionStorage.removeItem('diamondSlot.safe'); return s; } catch (e) { return false; } }
+  };
+})(window);
+</script>
+<noscript><p style="padding:24px;color:#edf3ea;background:#10241b">このゲームを遊ぶには JavaScript を有効にしてください。</p></noscript>
 <header class="topbar">
   <div class="topbar-in">
     <div class="logo">ダイヤモンドスロット<small>DIAMOND SLOT</small></div>
@@ -4656,23 +4824,38 @@ details.code-box[open] > summary { color: var(--chalk); }
   const esc = DS.esc;
 
   const App = G.App = {
+    VERSION: '2026.12.02',
     world: null, view: 'home', actions: {}, sub: { team: { tab: 'order' }, vault: { tab: 'list', filter: 'all', sort: 'new', view: 'card' }, pen: { tab: 'stand', lead: 'bat' } },
     views: {}, onLeave: {}
   };
   const $ = function (sel, root) { return (root || document).querySelector(sel); };
   App.$ = $;
+  // エラーを見張り役（index.html）に知らせる。画面の下にお知らせが出る
+  App.reportError = function (e, where) {
+    if (G.DSGuard) G.DSGuard.report(e, where);
+    else if (G.console) G.console.error(e);
+  };
 
   /* ---------- 保存 ---------- */
+  let saveWarnAt = 0;
+  function saveFailed() {
+    const now = Date.now();
+    if (now - saveWarnAt < 60000) return;
+    saveWarnAt = now;
+    setTimeout(function () { App.toast('この端末に保存できませんでした（ブラウザの保存容量が足りないか、保存が許可されていません）。設定の「セーブファイルを保存」で控えを取ってください'); }, 0);
+  }
   App.save = function () {
     if (!App.world) return;
     const pb = App.pb;
+    let ok;
     // 再生途中の試合の成績は一時的に戻してから保存（途中で閉じても二重計上しない）
     if (pb && pb.applied && pb.applied.length) {
       const neg = pb.applied.map(function (x) { return [x[0], x[1], -x[2]]; });
       L.applyDeltas(App.world, neg);
-      DS.saveLocal(App.world);
+      ok = DS.saveLocal(App.world);
       L.applyDeltas(App.world, pb.applied);
-    } else DS.saveLocal(App.world);
+    } else ok = DS.saveLocal(App.world);
+    if (ok === false) saveFailed();
   };
 
   /* ---------- バックアップ（セーブファイル・クラウドセーブ共通） ---------- */
@@ -4796,10 +4979,25 @@ details.code-box[open] > summary { color: var(--chalk); }
     const root = $('#view');
     if (!App.world) { root.innerHTML = onboardingHtml(); renderTop(); renderTabs(); return; }
     const f = App.views[App.view] || App.views.home;
-    root.innerHTML = f();
-    renderTop(); renderTabs();
-    if (App.after && App.after[App.view]) App.after[App.view]();
+    try {
+      root.innerHTML = f();
+    } catch (e) {
+      // 1つの画面が描けなくても、ほかの画面やデータの保存には行けるようにする
+      App.reportError(e, '画面:' + App.view);
+      root.innerHTML = renderErrorHtml();
+    }
+    try { renderTop(); } catch (e) { App.reportError(e, '上部バー'); }
+    renderTabs();
+    if (App.after && App.after[App.view]) { try { App.after[App.view](); } catch (e) { App.reportError(e, '画面:' + App.view); } }
   };
+  function renderErrorHtml() {
+    const home = App.view === 'home';
+    return '<section class="panel stack" style="max-width:640px;margin:0 auto"><h2>この画面を表示できませんでした</h2>' +
+      '<p class="small muted" style="margin:0">データの一部が想定と違うため、画面を作れませんでした。ほかの画面は使えることが多いので、' + (home ? 'チームや名鑑の画面を開くか、' : 'ホームに戻るか、') + '念のためセーブファイルで控えを取ってください。</p>' +
+      '<div class="row">' + (home ? '<button class="btn primary" data-act="go" data-v="team">チームの画面へ</button>' : '<button class="btn primary" data-act="go" data-v="home">ホームに戻る</button>') +
+      '<button class="btn" data-act="saveFileExport">セーブファイルを保存</button>' + (G.DSGuard ? '<button class="btn" data-act="errDetails">くわしい情報</button>' : '') + '</div></section>';
+  }
+  App.actions.errDetails = function () { if (G.DSGuard) G.DSGuard.details(); };
   function renderTop() {
     const el = $('#toprec');
     if (!App.world) { el.innerHTML = ''; return; }
@@ -5116,6 +5314,15 @@ details.code-box[open] > summary { color: var(--chalk); }
     const ta = $('#' + el.dataset.src);
     const code = (ta && ta.value || '').trim();
     if (!code) { App.toast('コードを貼り付けてください'); return; }
+    // エラー画面で書き出したセーブ（文字）もここで戻せる
+    if (code.charAt(0) === '{') {
+      let b = null;
+      try { b = JSON.parse(code); } catch (e) { b = null; }
+      if (!b || b.kind !== 'diamond-slot-save' || !b.world) { App.toast('セーブデータの文字を読み込めませんでした。全体をコピーできているか確認してください'); return; }
+      App.closeModal();
+      App.applyBackup({ world: b.world, photos: b.photos, teams: b.teams, extras: b.extras, audio: b.audio }).then(function () { App.toast('セーブデータを読み込みました'); }, function () { App.toast('セーブデータが壊れているため読み込めませんでした'); });
+      return;
+    }
     try {
       const raw = code.indexOf('DSS1:') === 0 ? code.slice(5) : code;
       const w = DS.fromCode(raw);
@@ -5146,13 +5353,16 @@ details.code-box[open] > summary { color: var(--chalk); }
       '<div class="sep"></div><div><h3>球団ロゴ</h3><p class="small muted" style="margin:4px 0 8px">好きな画像を球団のロゴにできます。スコアボードや順位表、VSカードに表示されます。</p><div class="logo-list">' +
       w.teams.map(function (t) { return '<button class="logo-item" data-act="teamLogo" data-id="' + t.id + '">' + (App.photo && App.photo.has('team:' + t.id) ? '<img src="' + App.photo.url('team:' + t.id) + '" alt="">' : '<span class="logo-ph" style="background:' + esc(t.color) + '">' + esc(t.short.charAt(0)) + '</span>') + '<span>' + esc(t.short) + (t.isUser ? ' <span class="tag succ">自軍</span>' : '') + '</span></button>'; }).join('') + '</div></div>' +
       (App.songEditor ? '<div class="sep"></div><div><h3>登場曲・応援歌</h3><p class="small muted" style="margin:4px 0 8px">選手データの「登場曲・応援歌」から、選手ごとに曲を設定できます（いま ' + (App.songs ? App.songs.count() : 0) + '曲）。試合中は「じっくり」「ふつう」「はやい」のときに流れます。</p><div class="row"><button class="btn small ' + (App.sub.pen.music !== false ? 'on' : '') + '" data-act="musicToggle">試合で流す ' + (App.sub.pen.music !== false ? 'ON' : 'OFF') + '</button></div></div>' : '') +
+      (App.voiceSettingsHtml ? '<div class="sep"></div>' + App.voiceSettingsHtml() : '') +
       '<div class="sep"></div><div><h3>セーブファイル</h3><p class="small muted" style="margin:4px 0 8px">データはこのブラウザに自動保存されます。セーブファイルには写真・ロゴ・保存チームまで丸ごと入るので、別の端末への引っ越しや控えに使えます。</p>' +
       '<div class="row"><button class="btn primary" data-act="saveFileExport">セーブファイルを保存</button><label class="btn file-btn">セーブファイルを読み込む<input type="file" accept=".json,application/json" data-change="saveFileImport"></label></div></div>' +
       '<div class="sep"></div><details class="code-box"><summary>セーブコード（文字で持ち運ぶ）</summary><p class="small muted" style="margin:8px 0">コピーした文字を貼り付けて読み込めます。写真を含めると長くなります（写真1枚あたり約3〜4万文字）。</p>' +
       '<div class="row"><button class="btn" data-act="exportSave">セーブコードをコピー</button>' + (App.photo && Object.keys(App.photo.pack()).length ? '<button class="btn" data-act="exportSave" data-photo="1">写真・ロゴ込みでコピー</button>' : '') + '</div>' +
       '<textarea id="copy-area" hidden readonly style="margin-top:8px"></textarea>' +
       '<label class="fld" style="margin-top:10px">セーブコードを読み込む<textarea id="st-code"></textarea></label><div class="row" style="margin-top:6px"><button class="btn" data-act="importSave" data-src="st-code">読み込む</button></div></details>' +
+      (App.aboutHtml ? '<div class="sep"></div>' + App.aboutHtml() : '') +
       '<div class="sep"></div><div><h3>最初からやり直す</h3><p class="small muted" style="margin:4px 0 8px">チーム・選手・成績をすべて消します。</p><button class="btn danger" data-act="resetAll">データを消して最初から</button></div>' +
+      '<p class="small muted" style="margin:0;text-align:right">ダイヤモンドスロット　バージョン ' + App.VERSION + '</p>' +
       '</div>', { title: '設定' });
   };
   let teColor = null;
@@ -5390,13 +5600,21 @@ details.code-box[open] > summary { color: var(--chalk); }
 
   /* ---------- 起動 ---------- */
   function start() {
+    // エラー画面の「表示を戻して読み込む」から来たときは、ホームから静かに始める
+    App.safeMode = !!(G.DSGuard && G.DSGuard.safe());
+    let raw = null;
+    try { raw = localStorage.getItem('diamondSlot.save.v1'); } catch (e) { /* 保存できない環境でも遊べる */ }
     App.world = DS.loadLocal();
+    // 壊れたセーブを黙って新しいチームで上書きしないよう、エラー画面（データの書き出し）に回す
+    if (raw && !App.world) throw new Error('セーブデータを読み込めませんでした（データが壊れている可能性があります）');
+    if (App.world && !(Array.isArray(App.world.teams) && App.world.players && App.world.season)) throw new Error('セーブデータの形が正しくありません');
     if (App.world) {
       // 古いデータの補修
       App.world.teams.forEach(function (t) { L.validateTeam(App.world, t); });
-      try { const v = localStorage.getItem('diamondSlot.view'); if (v && App.views[v]) App.view = v; } catch (e) { /* noop */ }
+      if (!App.safeMode) { try { const v = localStorage.getItem('diamondSlot.view'); if (v && App.views[v]) App.view = v; } catch (e) { /* noop */ } }
     }
     App.render();
+    if (App.safeMode) App.toast('表示を戻して読み込みました');
     if (G.claude && G.claude.hot && G.claude.hot.snapshot) {
       try { G.claude.hot.snapshot(function () { return { view: App.view }; }); } catch (e) { /* noop */ }
     }
@@ -8154,8 +8372,24 @@ details.code-box[open] > summary { color: var(--chalk); }
      試合結果は1打席ずつ決まる。その打席の球数（エンジンの NP）と結果に合うように、
      ボール・ストライク・ファウルの並びと最後の1球を作って、1球ずつ見せる（成績は変わらない） */
   const PITCH_MS = { slow: 1050, normal: 560, fast: 190 };
-  try { if (localStorage.getItem('diamondSlot.pitch') === '0') PS.pitch = false; } catch (e) { /* noop */ }
+  // PS.pitch … true：全打席 / 'key'：見どころの打席だけ / false：打席ごと
+  try { const pv = localStorage.getItem('diamondSlot.pitch'); if (pv === '0') PS.pitch = false; else if (pv === 'key') PS.pitch = 'key'; } catch (e) { /* noop */ }
   function pitchMode() { return PS.pitch !== false && PS.speed !== 'turbo'; }
+  // 見どころ：打席に入る前の状況だけで決める（結果は見ないので、ネタバレにならない）
+  function keyPA(ev) {
+    const si = ev.side; if (si == null) return false;
+    const inn = ev.inn || 1, pre = ev.pre || 0;
+    const s = ev.s || [0, 0], before = [s[0], s[1]];
+    before[si] -= (ev.runs || 0);
+    const lead = before[si] - before[1 - si]; // 攻撃側から見た点差
+    if (pre & 6) return true;                                   // 得点圏に走者（チャンス・ピンチ）
+    if (inn >= 7 && Math.abs(lead) <= 2) return true;           // 終盤の接戦
+    if (inn >= 9 && lead < 0 && lead >= -3) return true;        // 最終回の反撃
+    if (inn === 1 && ev.half === 0 && !(ev.preOuts || 0) && !pre && before[0] === 0) return true; // 試合開始の先頭打者
+    return false;
+  }
+  function pitchFor(ev) { return pitchMode() && (PS.pitch !== 'key' || keyPA(ev)); }
+  App.keyPA = keyPA;
   const PITCH_BY_NAME = {};
   Object.keys(DS.PITCHES).forEach(function (k) { PITCH_BY_NAME[DS.PITCHES[k].n] = k; });
   function npOf(ev) { for (let i = 0; i < ev.d.length; i++) if (ev.d[i][1] === 'NP') return ev.d[i][2]; return 3; }
@@ -8230,11 +8464,12 @@ details.code-box[open] > summary { color: var(--chalk); }
   const PR_LABEL = { ball: 'ボール', called: '見逃し ストライク', swing: '空振り ストライク', foul: 'ファウル', ks: '空振り三振', kl: '見逃し三振', bb: 'フォアボール', hbp: 'デッドボール', play: '打った！' };
   const PR_CLS = { ball: 'b', called: 's', swing: 's', foul: 'f', ks: 'k', kl: 'k', bb: 'b', hbp: 'h', play: 'p' };
   function startPA(pb, ev) {
-    pb.pq = makePitches(pb, ev); pb.pi = 0; pb.pz = []; pb.cnt = { b: 0, s: 0 }; pb.fc = 0;
+    pb.pq = makePitches(pb, ev); pb.pi = 0; pb.pz = []; pb.cnt = { b: 0, s: 0 }; pb.fc = 0; pb.vw = 0;
     pb.lastBat = ev.bat; pb.lastPit = ev.pit;
     const sb = $('#sb-box'); if (sb) sb.innerHTML = scoreboardHtml(pb);
     let wait = PITCH_MS[PS.speed] || 560;
     if (App.music) wait = Math.max(wait, App.music.atBat(pb, ev) || 0); // 登場曲のあいだは待つ
+    if (App.voice) App.voice.batter(pb, ev); // 場内アナウンス（読み終わるまで1球目を待つ）
     if (pb.playing) schedule(wait, pb);
   }
   function showPitch(pb, p) {
@@ -8271,7 +8506,7 @@ details.code-box[open] > summary { color: var(--chalk); }
   }
   function pitchLineHtml(pb) {
     const pz = pb.pz || [];
-    if (!pz.length) return '<div class="pitch-line muted">' + (pb.pq ? 'プレイボール… 1球目を待っています' : '') + '</div>';
+    if (!pz.length) return '<div class="pitch-line muted">' + (pb.pq ? 'プレイボール… 1球目を待っています' : PS.pitch === 'key' ? 'チャンス・ピンチ・終盤の接戦は1球ずつ表示します' : '') + '</div>';
     const p = pz[pz.length - 1];
     return '<div class="pitch-line"><span class="pn">' + pz.length + '球目</span><span class="kmh">' + p.kmh + '<small>km/h</small></span><span>' + esc(p.k ? DS.PITCHES[p.k].n : 'ストレート') + '</span><b class="pr pr-' + PR_CLS[p.r] + '">' + PR_LABEL[p.r] + '</b>' +
       (p.last ? '' : '<span class="cnt">' + (pb.cnt.b) + '-' + (pb.cnt.s) + '</span>') + '</div>';
@@ -8287,8 +8522,11 @@ details.code-box[open] > summary { color: var(--chalk); }
     if (!pb || pb.finished || pb.dead) return;
     const res = pb.results[pb.fi];
     const nx = res.events[pb.ev];
-    if (nx && nx.t === 'pa' && nx.bk && pitchMode() && App.view === (pb.view || 'pennant')) {
+    let pitched = false;
+    if (nx && nx.t === 'pa' && nx.bk && pitchMode() && (pb.pq || pitchFor(nx)) && App.view === (pb.view || 'pennant')) {
       if (!pb.pq) { startPA(pb, nx); return; }
+      // 1球目は、場内アナウンスを読み終えるまで待つ（最長およそ8秒）
+      if (pb.pi === 0 && App.voice && App.voice.busy() && pb.vw < 40) { pb.vw++; if (pb.playing) schedule(200, pb); return; }
       if (pb.pi < pb.pq.length - 1) {
         if (pb.pi === 0 && App.music) App.music.cheer(pb, nx);
         showPitch(pb, pb.pq[pb.pi++]);
@@ -8297,11 +8535,14 @@ details.code-box[open] > summary { color: var(--chalk); }
       }
       if (pb.pi === 0 && App.music) App.music.cheer(pb, nx);
       showPitch(pb, pb.pq[pb.pi]);
+      pitched = true;
     }
     pb.pq = null;
     const ev = res.events[pb.ev++];
+    if (ev.t === 'pa' && !pitched) { pb.pz = []; pb.cnt = { b: 0, s: 0 }; } // 打席ごとに見せた打席は、前の打席のコースを消す
     if (App.music && ev.t === 'pa') App.music.paEnd(pb);
     if (App.music && ev.t === 'sub' && ev.d.length && ev.d[0][1] === 'pG') App.music.pitcherIn(pb, ev.d[0][0]);
+    if (App.voice) { if (ev.t === 'sub') App.voice.sub(pb, ev); else if (ev.t === 'pa') App.voice.track(pb, ev); }
     const prev = pb.cur ? pb.cur.s.slice() : [0, 0];
     applyEvent(pb, ev);
     pb.tick++;
@@ -8824,12 +9065,24 @@ details.code-box[open] > summary { color: var(--chalk); }
     const pb = App.pb;
     if (PS.autoNext && pb && pb.finished && W().season.phase !== 'done') startDay(true);
   };
-  App.pitchToggle = function () { return '<button class="btn small ' + (PS.pitch !== false ? 'on' : '') + '" data-act="penPitch" title="1球ごとにカウントとコースを表示（爆速のときは打席ごと）">1球ずつ ' + (PS.pitch !== false ? 'ON' : 'OFF') + '</button>'; };
+  App.penControls = controlsHtml;
+  const PITCH_LABEL = { all: '全打席', key: '見どころ', off: 'OFF' };
+  function pitchKey() { return PS.pitch === false ? 'off' : PS.pitch === 'key' ? 'key' : 'all'; }
+  App.pitchToggle = function () {
+    const k = pitchKey();
+    return '<button class="btn small ' + (k !== 'off' ? 'on' : '') + '" data-act="penPitch" title="1球ごとにカウントとコースを表示。「見どころ」はチャンス・ピンチ・終盤の接戦だけ1球ずつ（爆速のときは打席ごと）">1球ずつ：' + PITCH_LABEL[k] + '</button>' +
+      (App.voiceToggle ? App.voiceToggle() : '');
+  };
+  // 全打席 → 見どころ → OFF → 全打席…
   A.penPitch = function () {
-    PS.pitch = PS.pitch === false;
-    try { localStorage.setItem('diamondSlot.pitch', PS.pitch ? '1' : '0'); } catch (e) { /* noop */ }
+    const k = pitchKey();
+    PS.pitch = k === 'all' ? 'key' : k === 'key' ? false : true;
+    try { localStorage.setItem('diamondSlot.pitch', PS.pitch === 'key' ? 'key' : PS.pitch ? '1' : '0'); } catch (e) { /* noop */ }
+    App.toast(PS.pitch === 'key' ? '1球ずつ表示：チャンス・ピンチ・終盤の接戦だけ' : PS.pitch ? '1球ずつ表示：すべての打席' : '1球ずつ表示：OFF（打席ごと）');
     const c = $('#pctrl'); if (c) c.outerHTML = controlsHtml();
     const v = $('#vctrl'); if (v && App.vsControls) v.outerHTML = App.vsControls();
+    const pb = App.view === 'versus' ? App.vpb : App.pb;
+    const sb = $('#sb-box'); if (sb && pb && pb.results) sb.innerHTML = scoreboardHtml(pb);
   };
   A.penIntro = function () {
     PS.intro = PS.intro === false;
@@ -9415,7 +9668,8 @@ details.code-box[open] > summary { color: var(--chalk); }
       '<div class="fld">チームコード<div class="opts" id="code-mode"><button class="opt on" data-act="vsCodeMode" data-v="1">写真・ロゴつき（' + nph + '枚）</button><button class="opt" data-act="vsCodeMode" data-v="0">写真なし（短い）</button></div></div>' +
       '<textarea id="copy-area" readonly aria-label="チームコード"></textarea><div class="small muted" id="code-len"></div>' +
       '<div class="row"><button class="btn primary" data-act="vsCopyCode">コードをコピー</button><button class="btn" data-act="vsSaveFile">チームファイルを保存（.json）</button></div>' +
-      '<p class="small muted" style="margin:0">受け取った人は「対戦 → 保存チーム → コード・ファイルから追加」で読み込めます。写真とロゴもそのまま相手の画面に出ます。</p></div>',
+      '<p class="small muted" style="margin:0">受け取った人は「対戦 → 保存チーム → コード・ファイルから追加」で読み込めます。写真とロゴもそのまま相手の画面に出ます。</p>' +
+      (App.vsLinkHtml ? App.vsLinkHtml(shareSnap) : '') + '</div>',
     { title: esc(shareSnap.label || shareSnap.name) + 'を共有' });
     makeCode(true);
   };
@@ -9851,6 +10105,12 @@ details.code-box[open] > summary { color: var(--chalk); }
     return buf;
   }
   let cur = null;
+  // 場内アナウンスの間だけ曲を小さくするための共通の音量つまみ
+  let duckG = null;
+  function outNode(ac) {
+    if (!duckG || duckG.context !== ac) { duckG = ac.createGain(); duckG.gain.value = 1; duckG.connect(ac.destination); }
+    return duckG;
+  }
   function stop(fade) {
     const ac = audio();
     if (!cur || !ac) { cur = null; return; }
@@ -9870,7 +10130,7 @@ details.code-box[open] > summary { color: var(--chalk); }
     src.buffer = buf; src.loop = !!o.loop;
     const t = ac.currentTime, vol = o.vol || 0.85;
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + (o.fadeIn || 0.2));
-    src.connect(g); g.connect(ac.destination);
+    src.connect(g); g.connect(outNode(ac));
     if (o.offset != null) src.start(t, o.offset, o.dur ? o.dur + 0.1 : undefined); else src.start(t);
     if (o.dur) {
       g.gain.setValueAtTime(vol, t + Math.max(0.3, o.dur - 0.6));
@@ -9916,7 +10176,12 @@ details.code-box[open] > summary { color: var(--chalk); }
       if (clip) play(bufferOf(clip, keyOf(p, 'in')), { dur: Math.min(clip.len, (CAP[App.sub.pen.speed] || 4) + 1), vol: 0.9, kind: 'in' });
     },
     stop: function () { stop(0.3); },
-    preview: function (clip) { play(bufferOf(clip, null), { dur: clip.len, vol: 0.9, kind: 'pv' }); }
+    preview: function (clip) { play(bufferOf(clip, null), { dur: clip.len, vol: 0.9, kind: 'pv' }); },
+    // 読み上げのあいだは曲を小さく（on=true）、終わったら戻す
+    duck: function (on) {
+      const ac = audio(); if (!ac || !duckG) return;
+      try { const t = ac.currentTime; duckG.gain.cancelScheduledValues(t); duckG.gain.setTargetAtTime(on ? 0.25 : 1, t, on ? 0.06 : 0.25); } catch (e) { /* noop */ }
+    }
   };
   // 画面を移ったら止める
   const go0 = App.go;
@@ -10063,6 +10328,195 @@ details.code-box[open] > summary { color: var(--chalk); }
     if (App.showSettings && document.getElementById('modal')) App.showSettings();
   };
   try { if (localStorage.getItem('diamondSlot.music') === '0') App.sub.pen.music = false; } catch (e) { /* noop */ }
+})(window);
+
+</script>
+<script>
+/* js/voice.js */
+/* =========================================================
+   場内アナウンス：打者の紹介・代打・投手交代を、端末の日本語の読み上げ音声で
+   ・1球ずつ表示している打席で、「じっくり」は毎打席、「ふつう」は各選手の最初の1回と交代のときだけ
+   ・日本語の声がない端末や、音OFFのときは何もしない
+   ・読み上げているあいだは登場曲を小さくし、1球目を待つ
+   ========================================================= */
+(function (G) {
+  'use strict';
+  const App = G.App, DS = G.DS, FX = G.FX, A = App.actions;
+  const PS = App.sub.pen;
+  const SS = G.speechSynthesis || null, UT = G.SpeechSynthesisUtterance || null;
+  const KEY = 'diamondSlot.voice';
+  try { if (localStorage.getItem(KEY) === '0') PS.voice = false; } catch (e) { /* noop */ }
+  const POS = { P: 'ピッチャー', C: 'キャッチャー', '1B': 'ファースト', '2B': 'セカンド', '3B': 'サード', SS: 'ショート', LF: 'レフト', CF: 'センター', RF: 'ライト', DH: '指名打者' };
+
+  /* ---------- 声の選択 ---------- */
+  let jv = null;
+  function pick() {
+    if (!SS || !UT) return null;
+    let list = [];
+    try { list = SS.getVoices() || []; } catch (e) { list = []; }
+    const ja = list.filter(function (v) { return /^ja([-_]|$)/i.test(v.lang || ''); });
+    if (!ja.length) return null;
+    const fem = /Kyoko|O-ren|Haruka|Ayumi|Nanami|Mizuki|Sayaka|Google 日本語|female|女性/i;
+    return ja.filter(function (v) { return fem.test(v.name) && v.localService; })[0] || ja.filter(function (v) { return fem.test(v.name); })[0] ||
+      ja.filter(function (v) { return v.localService; })[0] || ja[0];
+  }
+  function refresh() { jv = pick(); }
+  if (SS) {
+    refresh();
+    try { if (SS.addEventListener) SS.addEventListener('voiceschanged', refresh); else SS.onvoiceschanged = refresh; } catch (e) { /* noop */ }
+  }
+  // iPhone・iPad は最初の読み上げを画面のタップの中で行う必要があるので、最初のタップで無音を1回読ませておく
+  const IOS = /iP(hone|ad|od)/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (SS && UT && IOS) {
+    const unlock = function () {
+      document.removeEventListener('touchend', unlock, true); document.removeEventListener('click', unlock, true);
+      try { const u = new UT(' '); u.volume = 0; SS.speak(u); } catch (e) { /* noop */ }
+    };
+    document.addEventListener('touchend', unlock, true); document.addEventListener('click', unlock, true);
+  }
+
+  /* ---------- 読み上げ ---------- */
+  let talking = 0, busyUntil = 0;
+  function duck(on) { if (App.music && App.music.duck) App.music.duck(on); }
+  function say(text, rate) {
+    if (!jv || !text) return 0;
+    let u;
+    try { u = new UT(text); } catch (e) { return 0; }
+    u.voice = jv; u.lang = jv.lang || 'ja-JP'; u.rate = rate || 1; u.pitch = 1.12; u.volume = 1;
+    const est = Math.round((700 + text.length * 135) / u.rate);
+    busyUntil = Math.max(Date.now(), busyUntil) + est + 700;
+    talking++;
+    duck(true);
+    let ended = false;
+    const done = function () {
+      if (ended) return; ended = true;
+      talking = Math.max(0, talking - 1);
+      if (!talking) duck(false);
+    };
+    u.onend = done; u.onerror = done;
+    setTimeout(done, est + 4000); // 終わりの合図が来ない端末のための保険
+    try { SS.speak(u); } catch (e) { done(); return 0; }
+    return est;
+  }
+  function stop() {
+    talking = 0; busyUntil = 0;
+    try { if (SS && (SS.speaking || SS.pending)) SS.cancel(); } catch (e) { /* noop */ }
+    duck(false);
+  }
+  function busy() { return talking > 0 && Date.now() < busyUntil; }
+  function available() { return !!jv; }
+  function on(pb) {
+    return !!jv && PS.voice !== false && !(FX && FX.isMuted()) && (PS.speed === 'slow' || PS.speed === 'normal') &&
+      App.view === ((pb && pb.view) || 'pennant');
+  }
+
+  /* ---------- 打順の追跡（代打・DHなしの投手も正しい打順で紹介する） ---------- */
+  function PL(pb, id) { return pb && pb.ctx ? pb.ctx.players[id] : (App.world && App.world.players[id]); }
+  function nm(p) { return p ? DS.surname(p.name) : ''; }
+  function numText(p) { return p && p.num != null && p.num !== '' ? '背番号、' + p.num + '。' : ''; }
+  function state(pb) {
+    const res = pb.results[pb.fi];
+    if (pb._vo && pb._vo.res === res) return pb._vo;
+    const dh = pb.ctx ? pb.ctx.dh !== false : !(App.world && App.world.season && App.world.season.dh === false);
+    const order = [], pit = [];
+    [0, 1].forEach(function (si) {
+      const sd = res.sides && res.sides[si];
+      const o = [];
+      if (sd && sd.lineup) {
+        sd.lineup.forEach(function (e) { if (dh || e.pos !== 'DH') o.push({ id: e.p && e.p.id, pos: e.pos }); });
+        if (!dh && sd.sp) o.push({ id: sd.sp.id, pos: 'P' });
+      }
+      order.push(o); pit.push(sd && sd.sp ? sd.sp.id : null);
+    });
+    pb._vo = { res: res, order: order, pit: pit, last: [-1, -1], seen: {}, ph: null };
+    return pb._vo;
+  }
+  function slotOf(vo, si, pid) {
+    const o = vo.order[si] || [];
+    for (let i = 0; i < o.length; i++) if (o[i].id === pid) return i;
+    return o.length ? (vo.last[si] + 1) % o.length : -1;
+  }
+
+  App.voice = {
+    available: available, busy: busy, stop: stop, say: say,
+    // 打席に向かうとき（1球ずつ表示の打席）
+    batter: function (pb, ev) {
+      if (!ev || !ev.bat) return 0;
+      const vo = state(pb), si = ev.side, i = slotOf(vo, si, ev.bat);
+      if (vo.ph === ev.bat) { vo.ph = null; return 0; } // 代打の紹介をしたばかり
+      const first = !vo.seen[ev.bat];
+      if (!on(pb) || (PS.speed !== 'slow' && !first)) return 0;
+      vo.seen[ev.bat] = 1;
+      const p = PL(pb, ev.bat); if (!p) return 0;
+      const e = i >= 0 ? vo.order[si][i] : null;
+      const pos = e && POS[e.pos] ? POS[e.pos] + '、' : '';
+      try { if (SS && (SS.speaking || SS.pending) && !busy()) SS.cancel(); } catch (x) { /* noop */ }
+      return say((i >= 0 ? (i + 1) + '番、' : '') + pos + nm(p) + '。' + (first ? numText(p) : ''), PS.speed === 'slow' ? 1 : 1.08);
+    },
+    // 打席が終わったら打順を進める（読み上げなしでも追跡はする）
+    track: function (pb, ev) {
+      if (!ev || !ev.bat || ev.side == null) return;
+      const vo = state(pb), o = vo.order[ev.side] || [];
+      const i = slotOf(vo, ev.side, ev.bat);
+      if (i < 0) return;
+      if (!o[i] || o[i].id !== ev.bat) o[i] = { id: ev.bat, pos: o[i] ? o[i].pos : '' };
+      vo.last[ev.side] = i;
+      // seen（紹介ずみ）は読み上げたときだけ付ける。見どころモードでも、初めて1球ずつになった打席で紹介する
+    },
+    // 代打・投手交代
+    sub: function (pb, ev) {
+      if (!ev || ev.t !== 'sub' || !ev.d || !ev.d.length || ev.side == null) return;
+      const vo = state(pb), si = ev.side, o = vo.order[si] || [];
+      const nid = ev.d[0][0], kind = ev.d[0][1], np = PL(pb, nid);
+      if (kind === 'pG') {
+        const oldId = vo.pit[si];
+        vo.pit[si] = nid;
+        for (let k = 0; k < o.length; k++) if (o[k].pos === 'P') o[k] = { id: nid, pos: 'P' }; // DHなしは投手の打順に入る
+        if (!on(pb) || !np || !ev.text) return;
+        vo.seen[nid] = 1;
+        const old = oldId && oldId !== nid ? PL(pb, oldId) : null;
+        say('ピッチャー、' + (old ? nm(old) + 'に代わりまして、' : '') + nm(np) + '。' + numText(np), PS.speed === 'slow' ? 1 : 1.08);
+      } else if (kind === 'G') {
+        const i = o.length ? (vo.last[si] + 1) % o.length : -1;
+        const old = i >= 0 && o[i] ? PL(pb, o[i].id) : null;
+        if (i >= 0) o[i] = { id: nid, pos: o[i] ? o[i].pos : '' };
+        if (!on(pb) || !np) return;
+        vo.ph = nid; vo.seen[nid] = 1;
+        say('バッター、' + (old && old.id !== nid ? nm(old) + 'に代わりまして、' : '') + nm(np) + '。' + numText(np), PS.speed === 'slow' ? 1 : 1.08);
+      }
+    }
+  };
+  // 画面を移ったり試合を飛ばしたりして曲が止まるときは、読み上げも止める
+  if (App.music && App.music.stop) {
+    const ms = App.music.stop;
+    App.music.stop = function () { stop(); return ms.apply(this, arguments); };
+  }
+  document.addEventListener('visibilitychange', function () { if (document.hidden) stop(); });
+
+  /* ---------- 切り替え ---------- */
+  App.voiceToggle = function () {
+    if (!available()) return '';
+    return '<button class="btn small ' + (PS.voice !== false ? 'on' : '') + '" data-act="voiceToggle" title="1球ずつ表示の打席で、打者の紹介や選手交代を読み上げます（じっくり・ふつう）">アナウンス ' + (PS.voice !== false ? 'ON' : 'OFF') + '</button>';
+  };
+  App.voiceSettingsHtml = function () {
+    return '<div><h3>場内アナウンス</h3><p class="small muted" style="margin:4px 0 8px">' +
+      (available() ? '「4番、ファースト、山田。背番号、25。」のように、打者の紹介や代打・投手交代を読み上げます。1球ずつ表示の打席で、「じっくり」は毎打席、「ふつう」は各選手の最初の1回と交代のときに流れます（読み終わるまで1球目を待ちます）。'
+        : 'この端末には日本語の読み上げ音声が見つからないため、使えません（スマホや、日本語の音声を入れたパソコンで使えます）。') + '</p>' +
+      (available() ? '<div class="row"><button class="btn small ' + (PS.voice !== false ? 'on' : '') + '" data-act="voiceToggle">アナウンス ' + (PS.voice !== false ? 'ON' : 'OFF') + '</button><button class="btn small" data-act="voiceTry">試しに聞く</button></div>' : '') + '</div>';
+  };
+  A.voiceToggle = function () {
+    PS.voice = PS.voice === false;
+    try { localStorage.setItem(KEY, PS.voice ? '1' : '0'); } catch (e) { /* noop */ }
+    if (!PS.voice) stop();
+    const c = document.getElementById('pctrl'); if (c && App.penControls) c.outerHTML = App.penControls();
+    const v = document.getElementById('vctrl'); if (v && App.vsControls) v.outerHTML = App.vsControls();
+    if (document.getElementById('cloud-box') && App.showSettings) App.showSettings();
+  };
+  A.voiceTry = function () {
+    if (FX && FX.isMuted()) { App.toast('音がOFFになっています。上の「音OFF」を押してONにしてください'); return; }
+    stop();
+    say('4番、ファースト、山田。背番号、25。', 1.05);
+  };
 })(window);
 
 </script>
@@ -10584,9 +11038,167 @@ details.code-box[open] > summary { color: var(--chalk); }
 
 </script>
 <script>
+/* js/share.js */
+/* =========================================================
+   対戦リンクと、このゲームの置き場所の案内
+   ・GitHub Pages などの公開アドレスで遊んでいるとき、チーム入りのリンクを作れる
+     （https://…/#team=T1.〜。写真は入れない。受け取った側で確認してから保存チームへ）
+   ・設定に「このゲームのアドレス」とバージョンを出す
+   ========================================================= */
+(function (G) {
+  'use strict';
+  const App = G.App, A = App.actions, DS = G.DS, FX = G.FX, T = App.teams;
+  const esc = DS.esc;
+  const LOC = G.location || {};
+  function hosted() { return !G.claude && (LOC.protocol === 'https:' || LOC.protocol === 'http:'); }
+  function pageUrl() { return LOC.origin + LOC.pathname; }
+
+  /* ---------- リンクとコードの変換（base64 をアドレス向けの文字に） ---------- */
+  function toLink(code) {
+    const m = /^DST([01]):([A-Za-z0-9+/=]+)$/.exec(code || '');
+    if (!m) return null;
+    return pageUrl() + '#team=T' + m[1] + '.' + m[2].replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function fromHash(h) {
+    const m = /[#&]team=T([01])\.([A-Za-z0-9_-]{20,})/.exec(h || '');
+    if (!m) return null;
+    let b = m[2].replace(/-/g, '+').replace(/_/g, '/');
+    while (b.length % 4) b += '=';
+    return 'DST' + m[1] + ':' + b;
+  }
+  App.teamLink = { toLink: toLink, fromHash: fromHash };
+  // 同じチームを何度開いても、保存チームが増えないように
+  function fp(s) { return [s.name, s.label, s.year, (s.players || []).map(function (p) { return p.id + ':' + p.name; }).join(',')].join('|'); }
+
+  /* ---------- 共有画面に足す部分（ui-versus.js の「共有」から呼ばれる） ---------- */
+  App.vsLinkHtml = function (snap) {
+    if (!hosted()) {
+      if (LOC.protocol === 'file:') return '<p class="small muted" style="margin:0">ゲームを GitHub Pages などに置いて遊ぶと、アドレスを送るだけでチームを渡せる「対戦リンク」も作れます。</p>';
+      return '';
+    }
+    return '<div class="sep"></div><div class="stack"><h3>対戦リンク</h3><p class="small muted" style="margin:0">リンクを開くだけで、相手の画面にこのチームが届きます（写真・ロゴは入りません）。LINE やメールで送ってください。</p>' +
+      '<div class="row"><button class="btn primary" data-act="vsLink" data-id="' + esc(snap.id) + '">リンクを作ってコピー</button>' + (navigator.share ? '<button class="btn" data-act="vsLinkShare" data-id="' + esc(snap.id) + '">送る（共有メニュー）</button>' : '') + '</div>' +
+      '<textarea id="link-area" readonly hidden aria-label="対戦リンク"></textarea><div class="small muted" id="link-len"></div></div>';
+  };
+  function makeLink(id) {
+    const snap = T.get(id);
+    if (!snap) return Promise.reject(new Error('none'));
+    return T.toCode(snap, false).then(function (code) {
+      const url = toLink(code);
+      if (!url) throw new Error('code');
+      const ta = document.getElementById('link-area'), len = document.getElementById('link-len');
+      if (ta) { ta.hidden = false; ta.value = url; }
+      if (len) len.textContent = url.length.toLocaleString() + '文字' + (url.length > 4000 ? '（長いリンクです。送れないアプリでは、チームコードかチームファイルで送ってください）' : '');
+      return { url: url, snap: snap };
+    });
+  }
+  A.vsLink = function (el) {
+    makeLink(el.dataset.id).then(function (x) {
+      const ta = document.getElementById('link-area');
+      try {
+        navigator.clipboard.writeText(x.url).then(function () { App.toast('対戦リンクをコピーしました'); }, function () { if (ta) { ta.focus(); ta.select(); } App.toast('選択しました。コピーしてください'); });
+      } catch (e) { if (ta) { ta.focus(); ta.select(); } App.toast('選択しました。コピーしてください'); }
+    }, function () { App.toast('リンクを作れませんでした'); });
+  };
+  A.vsLinkShare = function (el) {
+    makeLink(el.dataset.id).then(function (x) {
+      try {
+        navigator.share({ title: 'ダイヤモンドスロット 対戦リンク', text: '「' + (x.snap.label || x.snap.name) + '」と対戦しよう！', url: x.url }).catch(function () { /* キャンセル */ });
+      } catch (e) { App.toast('この端末では共有メニューを使えません。コピーして送ってください'); }
+    }, function () { App.toast('リンクを作れませんでした'); });
+  };
+
+  /* ---------- リンクから開いたとき ---------- */
+  let pending = null;
+  function clearHash() {
+    try { G.history.replaceState(null, '', LOC.pathname + LOC.search); } catch (e) { try { LOC.hash = ''; } catch (x) { /* noop */ } }
+  }
+  function checkHash() {
+    const code = fromHash(LOC.hash);
+    if (!code) return;
+    clearHash();
+    T.parse(code).then(showIncoming, function (e) {
+      const m = e && e.message;
+      App.toast(m === 'nocomp' ? 'このブラウザはリンクの形式に対応していません。チームファイルで受け取ってください' : m === 'few' ? '人数が足りないチームのため、読み込めませんでした' : '対戦リンクが途中で切れているようです。リンク全体をコピーしてもらってください');
+    });
+  }
+  function showIncoming(snap) {
+    pending = snap;
+    const sm = T.summary(snap);
+    const stars = sm.stars.map(function (p) { return '<span class="lk-star">' + esc(DS.POS[p.pos] ? DS.POS[p.pos].s : '') + ' <b>' + esc(DS.surname(p.name)) + '</b> ' + App.rk(DS.overall(p)) + '</span>'; }).join('');
+    App.modal('<div class="stack">' +
+      '<div class="lk-card" style="--tc:' + esc(snap.color) + '">' + T.mark(snap) + '<div><b>' + esc(snap.label || snap.name) + '</b><div class="small muted">' + esc(snap.name) + '・' + snap.year + '年・' + snap.players.length + '人</div></div>' +
+      '<span class="sv-ov">' + App.rk(sm.ov) + '<b class="num">' + sm.ov + '</b></span></div>' +
+      '<div class="small muted">野手 ' + App.rk(sm.bat) + ' ' + sm.bat + '　投手 ' + App.rk(sm.pit) + ' ' + sm.pit + '</div><div class="lk-stars">' + stars + '</div>' +
+      '<p class="small" style="margin:0">' + (App.world ? 'このチームを保存チームに入れて、すぐに対戦できます。' : 'このチームを保存チームに入れておきます。自分のチームを結成すると「対戦」から戦えます。') + '</p>' +
+      '<div class="row" style="justify-content:flex-end"><button class="btn" data-act="closeModal">やめる</button><button class="btn primary" data-act="linkAccept">' + (App.world ? '保存して対戦する' : '保存チームに入れる') + '</button></div></div>',
+    { title: '挑戦状が届きました' });
+    if (FX) FX.play('drum');
+  }
+  A.linkAccept = function () {
+    const snap = pending; if (!snap) return;
+    pending = null;
+    const go = function () {
+      const dup = T.list.find(function (x) { return fp(x) === fp(snap); });
+      const done = function (id) {
+        App.closeModal();
+        if (!App.world) { App.toast('保存チームに入れました。チームを結成すると対戦できます'); return; }
+        App.go('versus');
+        A.vsUse({ dataset: { s: 'b', id: id } });
+        if (FX) { FX.play('coin'); FX.cutin('挑戦を受けた!!', { theme: 'gold', dur: 1300, sub: snap.label || snap.name, sound: false }); }
+      };
+      if (dup) { done(dup.id); return; }
+      if (T.list.length >= T.MAX) { App.toast('保存チームがいっぱいです。いらないチームを削除してください'); return; }
+      snap.origin = 'code';
+      T.put(snap).then(function (r) {
+        if (r !== 'ok') { App.toast(r === 'full' ? '保存チームがいっぱいです' : 'このブラウザに保存できませんでした'); return; }
+        done(snap.id);
+      });
+    };
+    if (T.loaded) go(); else T.load().then(go);
+  };
+  const start0 = App.start;
+  App.start = function () {
+    const r = start0.apply(this, arguments);
+    try { checkHash(); } catch (e) { App.reportError(e, '対戦リンク'); }
+    return r;
+  };
+  G.addEventListener('hashchange', function () { try { checkHash(); } catch (e) { App.reportError(e, '対戦リンク'); } });
+
+  /* ---------- 設定：このゲームのアドレス ---------- */
+  App.aboutHtml = function () {
+    if (hosted()) {
+      const m = /\/([^/]+\.html?)$/i.exec(LOC.pathname || '');
+      const top = m && !/^index\.html?$/i.test(m[1]) ? LOC.origin + LOC.pathname.slice(0, -m[1].length) : '';
+      return '<div><h3>このゲームのアドレス</h3><p class="small muted" style="margin:4px 0 8px">このアドレスを送ると、友だちも同じゲームで遊べます（データはそれぞれの端末に保存されます）。</p>' +
+        '<div class="row"><input type="text" readonly id="page-url" value="' + esc(pageUrl()) + '" aria-label="このゲームのアドレス" style="flex:1 1 260px;min-width:0"><button class="btn small" data-act="copyPageUrl">コピー</button></div>' +
+        (top ? '<p class="small" style="margin:8px 0 0">ヒント：ファイル名を <b>index.html</b> にすると、<b>' + esc(top) + '</b> だけで開けるようになります。GitHub Pages は、フォルダのアドレスを開くと index.html を表示するしくみです。</p>' : '') + '</div>';
+    }
+    if (LOC.protocol === 'file:') {
+      return '<div><h3>このゲームのアドレス</h3><p class="small muted" style="margin:4px 0 0">いまは端末の中のファイルとして開いています。GitHub Pages などに置くと、アドレスを送るだけで友だちも遊べます。置くときはファイル名を <b>index.html</b> にしてください。</p></div>';
+    }
+    return '';
+  };
+  A.copyPageUrl = function () {
+    const el = document.getElementById('page-url');
+    const sel = function () { if (el) { el.focus(); el.select(); } App.toast('選択しました。コピーしてください'); };
+    try { navigator.clipboard.writeText(pageUrl()).then(function () { App.toast('アドレスをコピーしました'); }, sel); } catch (e) { sel(); }
+  };
+})(window);
+
+</script>
+<script>
   (function () {
+    var g = window.DSGuard;
+    function boot() {
+      try {
+        if (!window.App || typeof window.App.start !== 'function') throw new Error('NOFILES');
+        window.App.start();
+        if (g) g.ready();
+      } catch (e) { if (g) g.fatal(e); else throw e; }
+    }
     var hot = window.claude && window.claude.hot;
-    if (hot && hot.ready) hot.ready(function () { App.start(); }); else App.start();
+    if (hot && hot.ready) hot.ready(boot); else boot();
   })();
 </script>
 </body>

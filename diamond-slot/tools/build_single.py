@@ -3,7 +3,7 @@
 
 使い方（diamond-slot フォルダで）:
     python3 tools/build_single.py
-出力: dist/diamond-slot.html（このファイルだけで遊べる）
+出力: dist/index.html（このファイルだけで遊べる。GitHub Pages などにはこの名前のまま置く）
 """
 import os
 import re
@@ -36,9 +36,10 @@ def main():
     html, n_js = re.subn(r'<script src="(js/[\w.-]+\.js)"></script>', inline_js, html)
     if n_css != 1 or n_js == 0 or re.search(r'<script src="js/', html):
         sys.exit('index.html の構成が想定と違います（CSS %d / JS %d）' % (n_css, n_js))
-    html = html.replace('<!DOCTYPE html>', '<!DOCTYPE html>\n<!-- ダイヤモンドスロット 単独HTML版（tools/build_single.py で生成） -->', 1)
+    ver = re.search(r"VERSION: '([^']+)'", read('js/ui.js'))
+    html = html.replace('<!DOCTYPE html>', '<!DOCTYPE html>\n<!-- ダイヤモンドスロット 単独HTML版 %s（tools/build_single.py で生成。GitHub Pages では index.html の名前で置く） -->' % (ver.group(1) if ver else ''), 1)
     os.makedirs(os.path.join(ROOT, 'dist'), exist_ok=True)
-    out = os.path.join(ROOT, 'dist', 'diamond-slot.html')
+    out = os.path.join(ROOT, 'dist', 'index.html')
     with open(out, 'w', encoding='utf-8') as f:
         f.write(html)
     print('%s  (CSS %d・JS %d ファイル, %d KB)' % (os.path.relpath(out, ROOT), n_css, n_js, os.path.getsize(out) // 1024))

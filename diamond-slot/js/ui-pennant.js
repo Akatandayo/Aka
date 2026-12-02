@@ -188,8 +188,24 @@
      試合結果は1打席ずつ決まる。その打席の球数（エンジンの NP）と結果に合うように、
      ボール・ストライク・ファウルの並びと最後の1球を作って、1球ずつ見せる（成績は変わらない） */
   const PITCH_MS = { slow: 1050, normal: 560, fast: 190 };
-  try { if (localStorage.getItem('diamondSlot.pitch') === '0') PS.pitch = false; } catch (e) { /* noop */ }
+  // PS.pitch … true：全打席 / 'key'：見どころの打席だけ / false：打席ごと
+  try { const pv = localStorage.getItem('diamondSlot.pitch'); if (pv === '0') PS.pitch = false; else if (pv === 'key') PS.pitch = 'key'; } catch (e) { /* noop */ }
   function pitchMode() { return PS.pitch !== false && PS.speed !== 'turbo'; }
+  // 見どころ：打席に入る前の状況だけで決める（結果は見ないので、ネタバレにならない）
+  function keyPA(ev) {
+    const si = ev.side; if (si == null) return false;
+    const inn = ev.inn || 1, pre = ev.pre || 0;
+    const s = ev.s || [0, 0], before = [s[0], s[1]];
+    before[si] -= (ev.runs || 0);
+    const lead = before[si] - before[1 - si]; // 攻撃側から見た点差
+    if (pre & 6) return true;                                   // 得点圏に走者（チャンス・ピンチ）
+    if (inn >= 7 && Math.abs(lead) <= 2) return true;           // 終盤の接戦
+    if (inn >= 9 && lead < 0 && lead >= -3) return true;        // 最終回の反撃
+    if (inn === 1 && ev.half === 0 && !(ev.preOuts || 0) && !pre && before[0] === 0) return true; // 試合開始の先頭打者
+    return false;
+  }
+  function pitchFor(ev) { return pitchMode() && (PS.pitch !== 'key' || keyPA(ev)); }
+  App.keyPA = keyPA;
   const PITCH_BY_NAME = {};
   Object.keys(DS.PITCHES).forEach(function (k) { PITCH_BY_NAME[DS.PITCHES[k].n] = k; });
   function npOf(ev) { for (let i = 0; i < ev.d.length; i++) if (ev.d[i][1] === 'NP') return ev.d[i][2]; return 3; }
@@ -264,11 +280,12 @@
   const PR_LABEL = { ball: 'ボール', called: '見逃し ストライク', swing: '空振り ストライク', foul: 'ファウル', ks: '空振り三振', kl: '見逃し三振', bb: 'フォアボール', hbp: 'デッドボール', play: '打った！' };
   const PR_CLS = { ball: 'b', called: 's', swing: 's', foul: 'f', ks: 'k', kl: 'k', bb: 'b', hbp: 'h', play: 'p' };
   function startPA(pb, ev) {
-    pb.pq = makePitches(pb, ev); pb.pi = 0; pb.pz = []; pb.cnt = { b: 0, s: 0 }; pb.fc = 0;
+    pb.pq = makePitches(pb, ev); pb.pi = 0; pb.pz = []; pb.cnt = { b: 0, s: 0 }; pb.fc = 0; pb.vw = 0;
     pb.lastBat = ev.bat; pb.lastPit = ev.pit;
     const sb = $('#sb-box'); if (sb) sb.innerHTML = scoreboardHtml(pb);
     let wait = PITCH_MS[PS.speed] || 560;
     if (App.music) wait = Math.max(wait, App.music.atBat(pb, ev) || 0); // 登場曲のあいだは待つ
+    if (App.voice) App.voice.batter(pb, ev); // 場内アナウンス（読み終わるまで1球目を待つ）
     if (pb.playing) schedule(wait, pb);
   }
   function showPitch(pb, p) {
@@ -305,7 +322,7 @@
   }
   function pitchLineHtml(pb) {
     const pz = pb.pz || [];
-    if (!pz.length) return '<div class="pitch-line muted">' + (pb.pq ? 'プレイボール… 1球目を待っています' : '') + '</div>';
+    if (!pz.length) return '<div class="pitch-line muted">' + (pb.pq ? 'プレイボール… 1球目を待っています' : PS.pitch === 'key' ? 'チャンス・ピンチ・終盤の接戦は1球ずつ表示します' : '') + '</div>';
     const p = pz[pz.length - 1];
     return '<div class="pitch-line"><span class="pn">' + pz.length + '球目</span><span class="kmh">' + p.kmh + '<small>km/h</small></span><span>' + esc(p.k ? DS.PITCHES[p.k].n : 'ストレート') + '</span><b class="pr pr-' + PR_CLS[p.r] + '">' + PR_LABEL[p.r] + '</b>' +
       (p.last ? '' : '<span class="cnt">' + (pb.cnt.b) + '-' + (pb.cnt.s) + '</span>') + '</div>';
@@ -321,8 +338,11 @@
     if (!pb || pb.finished || pb.dead) return;
     const res = pb.results[pb.fi];
     const nx = res.events[pb.ev];
-    if (nx && nx.t === 'pa' && nx.bk && pitchMode() && App.view === (pb.view || 'pennant')) {
+    let pitched = false;
+    if (nx && nx.t === 'pa' && nx.bk && pitchMode() && (pb.pq || pitchFor(nx)) && App.view === (pb.view || 'pennant')) {
       if (!pb.pq) { startPA(pb, nx); return; }
+      // 1球目は、場内アナウンスを読み終えるまで待つ（最長およそ8秒）
+      if (pb.pi === 0 && App.voice && App.voice.busy() && pb.vw < 40) { pb.vw++; if (pb.playing) schedule(200, pb); return; }
       if (pb.pi < pb.pq.length - 1) {
         if (pb.pi === 0 && App.music) App.music.cheer(pb, nx);
         showPitch(pb, pb.pq[pb.pi++]);
@@ -331,11 +351,14 @@
       }
       if (pb.pi === 0 && App.music) App.music.cheer(pb, nx);
       showPitch(pb, pb.pq[pb.pi]);
+      pitched = true;
     }
     pb.pq = null;
     const ev = res.events[pb.ev++];
+    if (ev.t === 'pa' && !pitched) { pb.pz = []; pb.cnt = { b: 0, s: 0 }; } // 打席ごとに見せた打席は、前の打席のコースを消す
     if (App.music && ev.t === 'pa') App.music.paEnd(pb);
     if (App.music && ev.t === 'sub' && ev.d.length && ev.d[0][1] === 'pG') App.music.pitcherIn(pb, ev.d[0][0]);
+    if (App.voice) { if (ev.t === 'sub') App.voice.sub(pb, ev); else if (ev.t === 'pa') App.voice.track(pb, ev); }
     const prev = pb.cur ? pb.cur.s.slice() : [0, 0];
     applyEvent(pb, ev);
     pb.tick++;
@@ -858,12 +881,24 @@
     const pb = App.pb;
     if (PS.autoNext && pb && pb.finished && W().season.phase !== 'done') startDay(true);
   };
-  App.pitchToggle = function () { return '<button class="btn small ' + (PS.pitch !== false ? 'on' : '') + '" data-act="penPitch" title="1球ごとにカウントとコースを表示（爆速のときは打席ごと）">1球ずつ ' + (PS.pitch !== false ? 'ON' : 'OFF') + '</button>'; };
+  App.penControls = controlsHtml;
+  const PITCH_LABEL = { all: '全打席', key: '見どころ', off: 'OFF' };
+  function pitchKey() { return PS.pitch === false ? 'off' : PS.pitch === 'key' ? 'key' : 'all'; }
+  App.pitchToggle = function () {
+    const k = pitchKey();
+    return '<button class="btn small ' + (k !== 'off' ? 'on' : '') + '" data-act="penPitch" title="1球ごとにカウントとコースを表示。「見どころ」はチャンス・ピンチ・終盤の接戦だけ1球ずつ（爆速のときは打席ごと）">1球ずつ：' + PITCH_LABEL[k] + '</button>' +
+      (App.voiceToggle ? App.voiceToggle() : '');
+  };
+  // 全打席 → 見どころ → OFF → 全打席…
   A.penPitch = function () {
-    PS.pitch = PS.pitch === false;
-    try { localStorage.setItem('diamondSlot.pitch', PS.pitch ? '1' : '0'); } catch (e) { /* noop */ }
+    const k = pitchKey();
+    PS.pitch = k === 'all' ? 'key' : k === 'key' ? false : true;
+    try { localStorage.setItem('diamondSlot.pitch', PS.pitch === 'key' ? 'key' : PS.pitch ? '1' : '0'); } catch (e) { /* noop */ }
+    App.toast(PS.pitch === 'key' ? '1球ずつ表示：チャンス・ピンチ・終盤の接戦だけ' : PS.pitch ? '1球ずつ表示：すべての打席' : '1球ずつ表示：OFF（打席ごと）');
     const c = $('#pctrl'); if (c) c.outerHTML = controlsHtml();
     const v = $('#vctrl'); if (v && App.vsControls) v.outerHTML = App.vsControls();
+    const pb = App.view === 'versus' ? App.vpb : App.pb;
+    const sb = $('#sb-box'); if (sb && pb && pb.results) sb.innerHTML = scoreboardHtml(pb);
   };
   A.penIntro = function () {
     PS.intro = PS.intro === false;

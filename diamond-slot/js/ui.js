@@ -7,23 +7,38 @@
   const esc = DS.esc;
 
   const App = G.App = {
+    VERSION: '2026.12.02',
     world: null, view: 'home', actions: {}, sub: { team: { tab: 'order' }, vault: { tab: 'list', filter: 'all', sort: 'new', view: 'card' }, pen: { tab: 'stand', lead: 'bat' } },
     views: {}, onLeave: {}
   };
   const $ = function (sel, root) { return (root || document).querySelector(sel); };
   App.$ = $;
+  // エラーを見張り役（index.html）に知らせる。画面の下にお知らせが出る
+  App.reportError = function (e, where) {
+    if (G.DSGuard) G.DSGuard.report(e, where);
+    else if (G.console) G.console.error(e);
+  };
 
   /* ---------- 保存 ---------- */
+  let saveWarnAt = 0;
+  function saveFailed() {
+    const now = Date.now();
+    if (now - saveWarnAt < 60000) return;
+    saveWarnAt = now;
+    setTimeout(function () { App.toast('この端末に保存できませんでした（ブラウザの保存容量が足りないか、保存が許可されていません）。設定の「セーブファイルを保存」で控えを取ってください'); }, 0);
+  }
   App.save = function () {
     if (!App.world) return;
     const pb = App.pb;
+    let ok;
     // 再生途中の試合の成績は一時的に戻してから保存（途中で閉じても二重計上しない）
     if (pb && pb.applied && pb.applied.length) {
       const neg = pb.applied.map(function (x) { return [x[0], x[1], -x[2]]; });
       L.applyDeltas(App.world, neg);
-      DS.saveLocal(App.world);
+      ok = DS.saveLocal(App.world);
       L.applyDeltas(App.world, pb.applied);
-    } else DS.saveLocal(App.world);
+    } else ok = DS.saveLocal(App.world);
+    if (ok === false) saveFailed();
   };
 
   /* ---------- バックアップ（セーブファイル・クラウドセーブ共通） ---------- */
@@ -147,10 +162,25 @@
     const root = $('#view');
     if (!App.world) { root.innerHTML = onboardingHtml(); renderTop(); renderTabs(); return; }
     const f = App.views[App.view] || App.views.home;
-    root.innerHTML = f();
-    renderTop(); renderTabs();
-    if (App.after && App.after[App.view]) App.after[App.view]();
+    try {
+      root.innerHTML = f();
+    } catch (e) {
+      // 1つの画面が描けなくても、ほかの画面やデータの保存には行けるようにする
+      App.reportError(e, '画面:' + App.view);
+      root.innerHTML = renderErrorHtml();
+    }
+    try { renderTop(); } catch (e) { App.reportError(e, '上部バー'); }
+    renderTabs();
+    if (App.after && App.after[App.view]) { try { App.after[App.view](); } catch (e) { App.reportError(e, '画面:' + App.view); } }
   };
+  function renderErrorHtml() {
+    const home = App.view === 'home';
+    return '<section class="panel stack" style="max-width:640px;margin:0 auto"><h2>この画面を表示できませんでした</h2>' +
+      '<p class="small muted" style="margin:0">データの一部が想定と違うため、画面を作れませんでした。ほかの画面は使えることが多いので、' + (home ? 'チームや名鑑の画面を開くか、' : 'ホームに戻るか、') + '念のためセーブファイルで控えを取ってください。</p>' +
+      '<div class="row">' + (home ? '<button class="btn primary" data-act="go" data-v="team">チームの画面へ</button>' : '<button class="btn primary" data-act="go" data-v="home">ホームに戻る</button>') +
+      '<button class="btn" data-act="saveFileExport">セーブファイルを保存</button>' + (G.DSGuard ? '<button class="btn" data-act="errDetails">くわしい情報</button>' : '') + '</div></section>';
+  }
+  App.actions.errDetails = function () { if (G.DSGuard) G.DSGuard.details(); };
   function renderTop() {
     const el = $('#toprec');
     if (!App.world) { el.innerHTML = ''; return; }
@@ -467,6 +497,15 @@
     const ta = $('#' + el.dataset.src);
     const code = (ta && ta.value || '').trim();
     if (!code) { App.toast('コードを貼り付けてください'); return; }
+    // エラー画面で書き出したセーブ（文字）もここで戻せる
+    if (code.charAt(0) === '{') {
+      let b = null;
+      try { b = JSON.parse(code); } catch (e) { b = null; }
+      if (!b || b.kind !== 'diamond-slot-save' || !b.world) { App.toast('セーブデータの文字を読み込めませんでした。全体をコピーできているか確認してください'); return; }
+      App.closeModal();
+      App.applyBackup({ world: b.world, photos: b.photos, teams: b.teams, extras: b.extras, audio: b.audio }).then(function () { App.toast('セーブデータを読み込みました'); }, function () { App.toast('セーブデータが壊れているため読み込めませんでした'); });
+      return;
+    }
     try {
       const raw = code.indexOf('DSS1:') === 0 ? code.slice(5) : code;
       const w = DS.fromCode(raw);
@@ -497,13 +536,16 @@
       '<div class="sep"></div><div><h3>球団ロゴ</h3><p class="small muted" style="margin:4px 0 8px">好きな画像を球団のロゴにできます。スコアボードや順位表、VSカードに表示されます。</p><div class="logo-list">' +
       w.teams.map(function (t) { return '<button class="logo-item" data-act="teamLogo" data-id="' + t.id + '">' + (App.photo && App.photo.has('team:' + t.id) ? '<img src="' + App.photo.url('team:' + t.id) + '" alt="">' : '<span class="logo-ph" style="background:' + esc(t.color) + '">' + esc(t.short.charAt(0)) + '</span>') + '<span>' + esc(t.short) + (t.isUser ? ' <span class="tag succ">自軍</span>' : '') + '</span></button>'; }).join('') + '</div></div>' +
       (App.songEditor ? '<div class="sep"></div><div><h3>登場曲・応援歌</h3><p class="small muted" style="margin:4px 0 8px">選手データの「登場曲・応援歌」から、選手ごとに曲を設定できます（いま ' + (App.songs ? App.songs.count() : 0) + '曲）。試合中は「じっくり」「ふつう」「はやい」のときに流れます。</p><div class="row"><button class="btn small ' + (App.sub.pen.music !== false ? 'on' : '') + '" data-act="musicToggle">試合で流す ' + (App.sub.pen.music !== false ? 'ON' : 'OFF') + '</button></div></div>' : '') +
+      (App.voiceSettingsHtml ? '<div class="sep"></div>' + App.voiceSettingsHtml() : '') +
       '<div class="sep"></div><div><h3>セーブファイル</h3><p class="small muted" style="margin:4px 0 8px">データはこのブラウザに自動保存されます。セーブファイルには写真・ロゴ・保存チームまで丸ごと入るので、別の端末への引っ越しや控えに使えます。</p>' +
       '<div class="row"><button class="btn primary" data-act="saveFileExport">セーブファイルを保存</button><label class="btn file-btn">セーブファイルを読み込む<input type="file" accept=".json,application/json" data-change="saveFileImport"></label></div></div>' +
       '<div class="sep"></div><details class="code-box"><summary>セーブコード（文字で持ち運ぶ）</summary><p class="small muted" style="margin:8px 0">コピーした文字を貼り付けて読み込めます。写真を含めると長くなります（写真1枚あたり約3〜4万文字）。</p>' +
       '<div class="row"><button class="btn" data-act="exportSave">セーブコードをコピー</button>' + (App.photo && Object.keys(App.photo.pack()).length ? '<button class="btn" data-act="exportSave" data-photo="1">写真・ロゴ込みでコピー</button>' : '') + '</div>' +
       '<textarea id="copy-area" hidden readonly style="margin-top:8px"></textarea>' +
       '<label class="fld" style="margin-top:10px">セーブコードを読み込む<textarea id="st-code"></textarea></label><div class="row" style="margin-top:6px"><button class="btn" data-act="importSave" data-src="st-code">読み込む</button></div></details>' +
+      (App.aboutHtml ? '<div class="sep"></div>' + App.aboutHtml() : '') +
       '<div class="sep"></div><div><h3>最初からやり直す</h3><p class="small muted" style="margin:4px 0 8px">チーム・選手・成績をすべて消します。</p><button class="btn danger" data-act="resetAll">データを消して最初から</button></div>' +
+      '<p class="small muted" style="margin:0;text-align:right">ダイヤモンドスロット　バージョン ' + App.VERSION + '</p>' +
       '</div>', { title: '設定' });
   };
   let teColor = null;
@@ -741,13 +783,21 @@
 
   /* ---------- 起動 ---------- */
   function start() {
+    // エラー画面の「表示を戻して読み込む」から来たときは、ホームから静かに始める
+    App.safeMode = !!(G.DSGuard && G.DSGuard.safe());
+    let raw = null;
+    try { raw = localStorage.getItem('diamondSlot.save.v1'); } catch (e) { /* 保存できない環境でも遊べる */ }
     App.world = DS.loadLocal();
+    // 壊れたセーブを黙って新しいチームで上書きしないよう、エラー画面（データの書き出し）に回す
+    if (raw && !App.world) throw new Error('セーブデータを読み込めませんでした（データが壊れている可能性があります）');
+    if (App.world && !(Array.isArray(App.world.teams) && App.world.players && App.world.season)) throw new Error('セーブデータの形が正しくありません');
     if (App.world) {
       // 古いデータの補修
       App.world.teams.forEach(function (t) { L.validateTeam(App.world, t); });
-      try { const v = localStorage.getItem('diamondSlot.view'); if (v && App.views[v]) App.view = v; } catch (e) { /* noop */ }
+      if (!App.safeMode) { try { const v = localStorage.getItem('diamondSlot.view'); if (v && App.views[v]) App.view = v; } catch (e) { /* noop */ } }
     }
     App.render();
+    if (App.safeMode) App.toast('表示を戻して読み込みました');
     if (G.claude && G.claude.hot && G.claude.hot.snapshot) {
       try { G.claude.hot.snapshot(function () { return { view: App.view }; }); } catch (e) { /* noop */ }
     }

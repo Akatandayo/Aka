@@ -7,12 +7,170 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="description" content="スロットで選手を育成し、オリジナル選手のチームでペナントレースをオート観戦する野球ゲーム">
 <meta name="theme-color" content="#10241b">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2310241b'/%3E%3Cpath d='M32 9 55 32 32 55 9 32Z' fill='none' stroke='%23ffb52e' stroke-width='5'/%3E%3Ccircle cx='32' cy='32' r='9' fill='%23edf3ea'/%3E%3Cpath d='M26 27q3 5 0 10M38 27q-3 5 0 10' fill='none' stroke='%23ff5a5f' stroke-width='2'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=DotGothic16&family=Zen+Kaku+Gothic+New:wght@400;500;700;900&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<script>
+/* 見張り役：読み込み中や遊んでいる途中のエラーを画面で知らせ、データを救い出せるようにする。
+   ほかのファイルが読めなかったときも動くよう、ここに直接書いている */
+(function (G) {
+  'use strict';
+  var D = document, list = [], booted = false, seen = {}, SAVE = 'diamondSlot.save.v1', styled = false;
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function msgOf(e) {
+    if (e == null) return '不明なエラー';
+    if (typeof e === 'string') return e;
+    return e.name && e.message ? e.name + ': ' + e.message : (e.message || String(e));
+  }
+  function rec(e, where) {
+    var r = { msg: msgOf(e), stack: e && e.stack ? String(e.stack).split('\n').slice(0, 10).join('\n') : '', where: where || '', at: new Date().toLocaleTimeString('ja-JP') };
+    list.push(r); if (list.length > 30) list.shift();
+    return r;
+  }
+  function info() {
+    var A = G.App;
+    return 'バージョン: ' + ((A && A.VERSION) || '-') + '\n画面: ' + ((A && A.view) || '-') + '\nURL: ' + String(location.href).split('#')[0] + '\nブラウザ: ' + navigator.userAgent;
+  }
+  function detailText() {
+    return list.map(function (r) { return '[' + r.at + '] ' + (r.where ? r.where + '  ' : '') + r.msg + (r.stack ? '\n' + r.stack : ''); }).join('\n\n') + '\n\n' + info();
+  }
+  function css() {
+    if (styled) return; styled = true;
+    var s = D.createElement('style');
+    s.textContent = '#dsg-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--tabbar-h,62px) + 18px + env(safe-area-inset-bottom,0px));z-index:95;width:min(560px,calc(100vw - 24px));box-sizing:border-box;background:#2b1014;color:#fff;border:1px solid #ff6b6b;border-radius:12px;padding:10px 12px;font:14px/1.5 system-ui,-apple-system,"Hiragino Sans","Yu Gothic",sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.55);display:flex;flex-wrap:wrap;gap:8px;align-items:center}' +
+      '#dsg-bar .m{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}' +
+      '.dsg-b{-webkit-appearance:none;appearance:none;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.08);color:#fff;border-radius:9px;padding:8px 13px;font:inherit;cursor:pointer}' +
+      '.dsg-b.p{background:#ffb52e;border-color:#ffb52e;color:#1b1206;font-weight:700}.dsg-b.d{border-color:#ff6b6b;color:#ffb4b4}' +
+      '#dsg-ov{position:fixed;inset:0;z-index:96;background:rgba(5,12,9,.94);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:max(24px,env(safe-area-inset-top,0px)) 16px 40px;box-sizing:border-box;font:15px/1.65 system-ui,-apple-system,"Hiragino Sans","Yu Gothic",sans-serif;color:#edf3ea}' +
+      '#dsg-ov .box{width:min(640px,100%);box-sizing:border-box;background:#10241b;border:1px solid #3a604e;border-radius:14px;padding:20px;box-shadow:0 20px 60px rgba(0,0,0,.6)}' +
+      '#dsg-ov h2{margin:0 0 10px;font-size:20px;line-height:1.35;color:#ffb52e}#dsg-ov p{margin:0 0 12px}#dsg-ov ol{margin:0 0 12px;padding-left:1.4em}' +
+      '#dsg-ov .msg{background:#0b1812;border:1px solid #2a4a3b;border-radius:10px;padding:10px 12px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 12px;color:#ffb4b4}' +
+      '#dsg-ov .row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}' +
+      '#dsg-ov textarea{display:block;width:100%;min-height:150px;box-sizing:border-box;background:#0b1812;color:#edf3ea;border:1px solid #2a4a3b;border-radius:10px;padding:10px;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;margin-top:8px}' +
+      '#dsg-ov details{margin-top:14px;border-top:1px solid #2a4a3b;padding-top:10px}#dsg-ov summary{cursor:pointer;color:#94ad9f}' +
+      '#dsg-ov .note{font-size:13px;color:#94ad9f}';
+    (D.head || D.documentElement).appendChild(s);
+  }
+  function btn(act, label, cls) { return '<button type="button" class="dsg-b' + (cls ? ' ' + cls : '') + '" data-dsg="' + act + '">' + label + '</button>'; }
+  function hasSave() { try { return !!localStorage.getItem(SAVE); } catch (e) { return false; } }
+  function overlay(html, fatal) {
+    css();
+    var o = D.getElementById('dsg-ov');
+    if (!o) { o = D.createElement('div'); o.id = 'dsg-ov'; o.setAttribute('role', 'alertdialog'); o.setAttribute('aria-modal', 'true'); (D.body || D.documentElement).appendChild(o); }
+    o.setAttribute('data-fatal', fatal ? '1' : '');
+    o.innerHTML = '<div class="box">' + html + '</div>';
+    return o;
+  }
+  function bar(r) {
+    if (!D.body) return;
+    css();
+    var el = D.getElementById('dsg-bar');
+    if (!el) { el = D.createElement('div'); el.id = 'dsg-bar'; el.setAttribute('role', 'alert'); D.body.appendChild(el); }
+    el.innerHTML = '<span class="m">エラーが起きました：' + esc(r.msg.slice(0, 140)) + '</span>' + btn('details', 'くわしく') + btn('reload', '再読み込み', 'p') + btn('close', '閉じる');
+  }
+  function stamp() { var d = new Date(), z = function (n) { return (n < 10 ? '0' : '') + n; }; return d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + '-' + z(d.getHours()) + z(d.getMinutes()); }
+  function download(name, text, type) {
+    try {
+      var url = URL.createObjectURL(new Blob([text], { type: type }));
+      var a = D.createElement('a'); a.href = url; a.download = name; a.style.display = 'none';
+      D.body.appendChild(a); a.click(); D.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+    } catch (e) { /* 下の文字から写せる */ }
+  }
+  // セーブデータを取り出す（写真・保存チーム・曲はこの端末に残るので、ここでは試合のデータだけ）
+  function rescue() {
+    var raw = null;
+    try { raw = localStorage.getItem(SAVE); } catch (e) { /* noop */ }
+    if (!raw) { G.alert('この端末にセーブデータは見つかりませんでした。'); return; }
+    var ok = true;
+    try { JSON.parse(raw); } catch (e) { ok = false; }
+    var text = ok ? '{"kind":"diamond-slot-save","v":1,"at":' + Date.now() + ',"world":' + raw + ',"extras":{}}' : raw;
+    download(ok ? 'diamondslot_rescue_' + stamp() + '.json' : 'diamondslot_raw_' + stamp() + '.txt', text, ok ? 'application/json' : 'text/plain');
+    var box = D.getElementById('dsg-rescue');
+    if (box) box.innerHTML = '<p class="note">' + (ok ? 'セーブファイルを保存しました。直ったあとに「設定 → セーブファイルを読み込む」で戻せます。' : 'データの一部が壊れているため、そのままの文字で保存しました。') + 'ダウンロードされないときは、下の文字を全部コピーしてメモなどに残してください' + (ok ? '（「セーブコードを読み込む」に貼り付けても戻せます）' : '') + '。</p><textarea readonly id="dsg-rescue-t">' + esc(text) + '</textarea>';
+  }
+  function copy(id) {
+    var t = D.getElementById(id); if (!t) return;
+    t.focus(); t.select();
+    var done = function () { G.alert('コピーしました'); };
+    try { if (navigator.clipboard && G.isSecureContext) { navigator.clipboard.writeText(t.value).then(done, function () { try { D.execCommand('copy'); done(); } catch (e) { /* 選択済み */ } }); return; } } catch (e) { /* noop */ }
+    try { D.execCommand('copy'); done(); } catch (e) { /* 選択済みなので手でコピーできる */ }
+  }
+  function details() {
+    overlay('<h2>エラーのくわしい情報</h2><p>画面を再読み込みすると直ることがあります。何度も起きるときは、下の内容をコピーして伝えてください。原因を探す手がかりになります。</p>' +
+      '<textarea readonly id="dsg-detail">' + esc(detailText()) + '</textarea>' +
+      '<div class="row">' + btn('copy', 'コピー') + btn('save', 'セーブファイルを保存') + btn('reload', '再読み込み', 'p') + btn('dismiss', '閉じる') + '</div><div id="dsg-rescue"></div>');
+  }
+  function hintOf(r) {
+    if (r.msg.indexOf('NOFILES') >= 0) return '<p>ゲームの部品（<b>js フォルダ</b>と <b>style.css</b>）が読み込めませんでした。</p><ol><li>1つのファイルだけで動く版（index.html だけで遊べる単独HTML版）を使う</li><li>または、index.html と同じ場所に js フォルダと style.css をフォルダごと置く</li></ol>';
+    if (/SyntaxError/.test(r.msg)) return '<p>このブラウザでは、ゲームのプログラムを読めませんでした。ブラウザ（Chrome・Safari・Edge など）を新しくしてから、もう一度開いてください。</p>';
+    if (/Quota|SecurityError|localStorage|storage/i.test(r.msg)) return '<p>このブラウザでは、データを保存できない設定になっているようです（プライベートモードや、アプリの中のブラウザなど）。ふつうのブラウザで開き直してください。</p>';
+    return '<p>データの読み込みか、ゲームのプログラムで問題が起きました。まず「もう一度読み込む」を試してください。直らないときは「表示を戻して読み込む」を、それでもだめならセーブデータを書き出してから「データを消して最初から」を使ってください。</p>';
+  }
+  function fatal(e) {
+    var r = rec(e, '起動');
+    var nofiles = r.msg.indexOf('NOFILES') >= 0;
+    overlay('<h2>ゲームを始められませんでした</h2>' + hintOf(r) +
+      (nofiles ? '' : '<div class="msg">' + esc(r.msg) + '</div>') +
+      '<div class="row">' + btn('reload', 'もう一度読み込む', 'p') + (hasSave() ? btn('rescue', 'セーブデータを書き出す') : '') + (nofiles ? '' : btn('safe', '表示を戻して読み込む')) + '</div><div id="dsg-rescue"></div>' +
+      '<details><summary>くわしい情報（コピーして伝えてください）</summary><textarea readonly id="dsg-detail">' + esc(detailText()) + '</textarea><div class="row">' + btn('copy', 'コピー') + '</div></details>' +
+      (hasSave() && !nofiles ? '<details><summary>最後の手段：データを消して最初から</summary><p class="note" style="margin-top:8px">この端末の試合データ（チーム・選手・成績）を消して、最初の画面に戻ります。先に「セーブデータを書き出す」で控えを取っておくと、あとで戻せます。</p>' + btn('reset', 'データを消して最初から', 'd') + '</details>' : ''), true);
+  }
+  function act(a) {
+    var A = G.App;
+    if (a === 'reload') { G.location.reload(); return; }
+    if (a === 'close') { var b = D.getElementById('dsg-bar'); if (b) b.parentNode.removeChild(b); return; }
+    if (a === 'dismiss') { var o = D.getElementById('dsg-ov'); if (o && !o.getAttribute('data-fatal')) o.parentNode.removeChild(o); return; }
+    if (a === 'details') { details(); return; }
+    if (a === 'copy') { copy('dsg-detail'); return; }
+    if (a === 'save') { if (booted && A && A.actions && A.actions.saveFileExport) { try { A.actions.saveFileExport(); return; } catch (e) { /* 下で救出 */ } } rescue(); return; }
+    if (a === 'rescue') { rescue(); return; }
+    if (a === 'safe') { try { localStorage.removeItem('diamondSlot.view'); sessionStorage.setItem('diamondSlot.safe', '1'); } catch (e) { /* noop */ } G.location.reload(); return; }
+    if (a === 'reset') {
+      if (!G.confirm('この端末の試合データを消して、最初からにします。よろしいですか？')) return;
+      try { localStorage.removeItem(SAVE); localStorage.removeItem('diamondSlot.view'); } catch (e) { /* noop */ }
+      G.location.reload();
+    }
+  }
+  function report(e, where) {
+    var r = rec(e, where);
+    if (!booted) return r;
+    var now = Date.now();
+    if (seen[r.msg] && now - seen[r.msg] < 60000) return r;
+    seen[r.msg] = now;
+    bar(r);
+    return r;
+  }
+  D.addEventListener('click', function (e) {
+    var t = e.target, b = t && t.closest ? t.closest('[data-dsg]') : null;
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    act(b.getAttribute('data-dsg'));
+  }, true);
+  G.addEventListener('error', function (ev) {
+    var f = ev.filename || '';
+    if (/^(chrome|moz|safari|safari-web)-extension:|^webkit-masked-url:/.test(f)) return; // 拡張機能のエラーは無視
+    if (!ev.error && (ev.message === 'Script error.' || /ResizeObserver loop/.test(ev.message || ''))) return;
+    report(ev.error || ev.message, f ? f.split('/').pop() + ':' + (ev.lineno || 0) : '');
+  });
+  G.addEventListener('unhandledrejection', function (ev) {
+    var r = ev.reason;
+    // プログラムの不具合だけを知らせる（通信の失敗や再生の取り消しは各画面で扱う）
+    if (r && /^(TypeError|ReferenceError|RangeError|SyntaxError)$/.test(r.name || '') && r.stack) report(r, 'promise');
+    else rec(r, 'promise');
+  });
+  G.DSGuard = {
+    errors: list, report: report, fatal: fatal, details: details,
+    ready: function () { booted = true; if (list.length) bar(list[0]); },
+    safe: function () { try { var s = sessionStorage.getItem('diamondSlot.safe') === '1'; sessionStorage.removeItem('diamondSlot.safe'); return s; } catch (e) { return false; } }
+  };
+})(window);
+</script>
+<noscript><p style="padding:24px;color:#edf3ea;background:#10241b">このゲームを遊ぶには JavaScript を有効にしてください。</p></noscript>
 <header class="topbar">
   <div class="topbar-in">
     <div class="logo">ダイヤモンドスロット<small>DIAMOND SLOT</small></div>
@@ -38,11 +196,21 @@
 <script src="js/records.js"></script>
 <script src="js/allstar.js"></script>
 <script src="js/music.js"></script>
+<script src="js/voice.js"></script>
 <script src="js/cloud.js"></script>
+<script src="js/share.js"></script>
 <script>
   (function () {
+    var g = window.DSGuard;
+    function boot() {
+      try {
+        if (!window.App || typeof window.App.start !== 'function') throw new Error('NOFILES');
+        window.App.start();
+        if (g) g.ready();
+      } catch (e) { if (g) g.fatal(e); else throw e; }
+    }
     var hot = window.claude && window.claude.hot;
-    if (hot && hot.ready) hot.ready(function () { App.start(); }); else App.start();
+    if (hot && hot.ready) hot.ready(boot); else boot();
   })();
 </script>
 </body>
